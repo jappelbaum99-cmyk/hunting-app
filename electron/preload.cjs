@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('hub', {
   libraryPhotoExists: (rel) => ipcRenderer.invoke('hub:libraryPhotoExists', rel),
   writeLibraryPhoto: (rel, bytes) => ipcRenderer.invoke('hub:writeLibraryPhoto', rel, bytes),
   moveLibraryPhoto: (from, to) => ipcRenderer.invoke('hub:moveLibraryPhoto', from, to),
+  trashLibraryPhotos: (rels) => ipcRenderer.invoke('hub:trashLibraryPhotos', rels),
   openLibraryFolder: (rel) => ipcRenderer.invoke('hub:openLibraryFolder', rel),
   detectorStatus: () => ipcRenderer.invoke('hub:detectorStatus'),
   downloadDetector: () => ipcRenderer.invoke('hub:downloadDetector'),

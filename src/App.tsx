@@ -28,6 +28,7 @@ import { huntSeason, isLive } from '@/lib/huntStats';
 import { LandManagementPanel } from '@/components/LandManagementPanel';
 import { SummaryPanel } from '@/components/SummaryPanel';
 import { CameraPhotosInfo } from '@/components/CameraPhotosInfo';
+import { CameraPlaceField } from '@/components/CameraPlaceField';
 import { CameraView } from '@/components/CameraView';
 import { StandHistory } from '@/components/StandHistory';
 import { Sidebar, SIDEBAR_WIDTH } from '@/components/Sidebar';
@@ -2631,13 +2632,22 @@ export function App() {
           isStandMarker(record) ? (
             <StandHistory reports={hub.reports.filter((r) => r.standId === record.id)} onPickReport={(id) => setSelection({ kind: 'report', id })} />
           ) : record.type === 'camera' ? (
-            <CameraPhotosInfo
-              photos={hub.photos.filter((p) => p.cameraId === record.id)}
-              onOpen={() => {
-                setCameraFocus(record.id);
-                setCamerasOpen(true);
-              }}
-            />
+            <>
+              <CameraPlaceField
+                camera={record}
+                places={photoPlaces}
+                photos={hub.photos.filter((p) => p.cameraId === record.id)}
+                onSaveCamera={hub.saveMarker}
+                onSavePhotos={hub.savePhotos}
+              />
+              <CameraPhotosInfo
+                photos={hub.photos.filter((p) => p.cameraId === record.id)}
+                onOpen={() => {
+                  setCameraFocus(record.id);
+                  setCamerasOpen(true);
+                }}
+              />
+            </>
           ) : undefined
         }
         propertyName={propertyName(record.propertyId)}

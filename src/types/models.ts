@@ -73,6 +73,9 @@ export interface MapMarker extends Syncable {
   sampleOf?: string | null;
   // Soil sample pins from a phone's soil test: which test (all its cores share it) and the field name typed there.
   soilRun?: { id: string; fieldName: string | null } | null;
+  // Trail cameras: the section or area its photos are filed under, picked by
+  // hand. Missing or null: wherever the pin sits.
+  photoPlace?: PhotoPlace | null;
 }
 
 export type MarkerShape = 'circle' | 'square' | 'diamond' | 'triangle' | 'pin';

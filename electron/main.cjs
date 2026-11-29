@@ -272,6 +272,30 @@ async function moveLibraryPhoto(_event, from, to) {
   await fs.rm(previewPath(from), { force: true });
 }
 
+// Deleting photos: each goes to the Recycle Bin (so it can be got back), and its
+// cached preview is removed. Only files inside the photo library. Returns the
+// paths that are gone (sent to the bin, or already missing).
+async function trashLibraryPhotos(_event, rels) {
+  if (!Array.isArray(rels)) throw new Error('Expected a list of photos');
+  const gone = [];
+  for (const rel of rels) {
+    const file = inside(libraryRoot, rel);
+    if (!PHOTO_FILE.test(file)) continue;
+    const exists = await fs.access(file).then(
+      () => true,
+      () => false,
+    );
+    try {
+      if (exists) await shell.trashItem(file);
+      await fs.rm(previewPath(rel), { force: true });
+      gone.push(rel);
+    } catch {
+      // Left where it is; the hub keeps the photo.
+    }
+  }
+  return gone;
+}
+
 // Serves library photos to the hub as hubphoto://photo/<path>, and small
 // previews (made once, then kept in the library's .previews folder) as
 // hubphoto://preview/<path>.
@@ -406,6 +430,7 @@ app.whenReady().then(() => {
   ipcMain.handle('hub:libraryPhotoExists', libraryPhotoExists);
   ipcMain.handle('hub:writeLibraryPhoto', writeLibraryPhoto);
   ipcMain.handle('hub:moveLibraryPhoto', moveLibraryPhoto);
+  ipcMain.handle('hub:trashLibraryPhotos', trashLibraryPhotos);
   ipcMain.handle('hub:detectorStatus', () => detector.status());
   ipcMain.handle('hub:downloadDetector', (event) =>
     detector.download((received, total) => {

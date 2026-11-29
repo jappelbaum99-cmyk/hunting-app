@@ -30,6 +30,8 @@ interface HubBridge {
   libraryPhotoExists(rel: string): Promise<boolean>;
   writeLibraryPhoto(rel: string, bytes: Uint8Array): Promise<boolean>;
   moveLibraryPhoto(from: string, to: string): Promise<void>;
+  // Sends photos to the Recycle Bin; returns the ones that are gone.
+  trashLibraryPhotos(rels: string[]): Promise<string[]>;
   openLibraryFolder(rel?: string): Promise<string>;
   // Finding animals in photos (MegaDetector, downloaded once on first use).
   detectorStatus(): Promise<{ name: string; ready: boolean; bytes: number }>;

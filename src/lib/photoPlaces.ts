@@ -33,9 +33,17 @@ export function placeAt(places: Places, position: Position): PhotoPlace {
   return { propertyId: property?.id ?? null, sectionId: section?.id ?? null, areaId: area?.id ?? null };
 }
 
-// Where a camera is now.
-export function cameraPlace(places: Places, camera: Pick<MapMarker, 'lng' | 'lat'>): PhotoPlace {
+// Where a camera's photos go: the place picked for it, or where its pin sits.
+export function cameraPlace(places: Places, camera: Pick<MapMarker, 'lng' | 'lat'> & { photoPlace?: PhotoPlace | null }): PhotoPlace {
+  const picked = camera.photoPlace;
+  if (picked && placeStillThere(places, picked)) return picked;
   return placeAt(places, [camera.lng, camera.lat]);
+}
+
+// A picked place whose property, section and area all still exist.
+function placeStillThere(places: Places, place: PhotoPlace): boolean {
+  const live = (list: { id: string; deletedAt?: string | null }[], id: string | null) => !id || list.some((x) => x.id === id && !x.deletedAt);
+  return live(places.properties, place.propertyId) && live(places.sections, place.sectionId) && live(places.areas, place.areaId);
 }
 
 // A photo's place; photos from before places were kept go by where their camera is now.
