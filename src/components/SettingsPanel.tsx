@@ -162,13 +162,13 @@ export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSe
         <MapLabelToggles settings={settings} onChange={onChange} />
       </SettingsGroup>
 
-      <section className="sidebar-section look-defaults">
-        <h2>Default looks</h2>
+      {/* Default looks: one box holding every look group, so it reads as a heading over them. */}
+      <section className="settings-block">
+        <h2 className="settings-block-title">Default looks</h2>
         <p className="hint">
           These set how each kind of thing looks everywhere on the map and on posters. To change just one pin, area, trail or property, open it and change it there; that
           one keeps its own look.
         </p>
-      </section>
 
       <SettingsGroup title="Pins" summary={`${pinTypeList(settings.customPinTypes).length} types`}>
         <p className="hint">Each pin type's color, shape and size, or add your own types. Slide size all the way down for a tiny dot.</p>
@@ -411,6 +411,7 @@ export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSe
       >
         Reset look to defaults
       </button>
+      </section>
 
       <SavedMaps settings={settings} onChange={onChange} auto={autoOffline} />
       <UpdateSettings updater={update} />

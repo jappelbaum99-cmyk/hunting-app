@@ -53,8 +53,9 @@ import { overlayCorners } from '@/lib/georef';
 import { importGeoFile } from '@/lib/importGeo';
 import { huntPosition, kindInfo, MAX_YARDS, reportWeather } from '@/lib/reports';
 import { newPlan, placeOfPlan, plansFor, type PlanPlace } from '@/lib/plans';
-import { compassPointOf, rateStands, sitsFor, type StandRating } from '@/lib/standRating';
-import { followNearbyLines, followTrail, ringsOf as ringsOfShapes, TRAIL_FOLLOW_DISTANCE_M } from '@/lib/snap';
+import { compassPointOf, rateStands, sitsFor, sortRated, type StandRating } from '@/lib/standRating';
+import { rateThroughSit, type SitSummary } from '@/lib/sitRating';
+import { BLEND_DISTANCE_M, BLEND_MIN_LENGTH_M, followNearbyLines, followTrail, removeSpikes, ringsOf as ringsOfShapes, TRAIL_FOLLOW_DISTANCE_M } from '@/lib/snap';
 import { fitInside, sticksOut } from '@/lib/fitInside';
 import { areaTypeInfo, areaTypeList, categoryStyle, propertyColor } from '@/lib/styles';
 import { hourAt, weatherAt, weatherFor } from '@/lib/weather';
@@ -241,6 +242,8 @@ export function App() {
   const [weatherStatus, setWeatherStatus] = useState<Record<string, string>>({});
   // The picked sit ('now', '2026-11-02-am', ...), or null for a single picked hour.
   const [forecastSitId, setForecastSitId] = useState<string | null>('now');
+  // Hunt times changed by hand in Stand picks, by sit id (for this session).
+  const [sitTimes, setSitTimes] = useState<Record<string, { start: number; end: number }>>({});
   const forecastProperty = hub.properties.find((p) => p.id === forecastPropertyId) ?? null;
   const [forecastState, refreshForecast] = useForecast(
     forecastLocation(forecastProperty, hub.properties, hub.markers),
@@ -354,8 +357,44 @@ export function App() {
       .map((t) => ({ id: t.id, name: t.name }));
   })();
   // The shape's edge moves onto the trail wherever it runs beside it (Undo puts it back).
+  // Areas and sections next to the shape being reshaped, to blend its edge into.
+  const nearShapes = (() => {
+    if (mode.kind !== 'edit' || mode.target === 'trail' || !editRings) return [];
+    const pts = editRings.flat();
+    if (pts.length === 0) return [];
+    const scaleX = 111320 * Math.cos((pts[0][1] * Math.PI) / 180);
+    const [w, s, e, n] = pts.reduce(([a, b, c, d], p) => [Math.min(a, p[0]), Math.min(b, p[1]), Math.max(c, p[0]), Math.max(d, p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+    const padX = NEAR_TRAIL_M / scaleX;
+    const padY = NEAR_TRAIL_M / 110540;
+    const near = (g: AreaGeometry) => ringsOfShapes([g]).some((r) => r.some((p) => p[0] >= w - padX && p[0] <= e + padX && p[1] >= s - padY && p[1] <= n + padY));
+    return [
+      ...hub.areas.filter((a) => !(mode.target === 'area' && a.id === mode.id) && near(a.geometry)).map((a) => ({ id: `area:${a.id}`, name: a.name, geometry: a.geometry })),
+      ...hub.sections.filter((x) => !(mode.target === 'section' && x.id === mode.id) && near(x.geometry)).map((x) => ({ id: `section:${x.id}`, name: x.name, geometry: x.geometry })),
+    ];
+  })();
+
   const followTrailEdge = (id: string | 'all') => {
     if (!editRings) return;
+    // Blend into a neighboring area or section (or all of them): edges running
+    // close to theirs move onto them, so the two share one edge.
+    if (id === 'shapes' || id.startsWith('area:') || id.startsWith('section:')) {
+      const picked = id === 'shapes' ? nearShapes : nearShapes.filter((x) => x.id === id);
+      const lines = ringsOfShapes(picked.map((x) => x.geometry));
+      const next = editRings.map((ring) => {
+        const closed = [...ring, ring[0]];
+        const result = followNearbyLines(closed, lines, BLEND_DISTANCE_M, BLEND_MIN_LENGTH_M);
+        return result === closed ? ring : removeSpikes(result.slice(0, -1));
+      });
+      const name = id === 'shapes' ? 'the shapes next to it' : (picked[0]?.name ?? 'it');
+      if (next.every((ring, i) => ring === editRings[i])) {
+        setNotice(`No edge runs close to ${name}. Drag a corner closer, then try again.`);
+        return;
+      }
+      setEditHistory((h) => [...h, editRings]);
+      setEditRings(next);
+      setNotice(`The edge now matches ${name} where they ran side by side. Undo puts it back; Done saves it.`);
+      return;
+    }
     if (id === 'fit') {
       const next = editRings.map((ring) => {
         const closed = [...ring, ring[0]];
@@ -376,8 +415,8 @@ export function App() {
       const lines = ringsOfShapes(hub.properties.filter((p) => !(mode.kind === 'edit' && mode.target === 'property' && p.id === mode.id)).map((p) => p.boundary));
       const next = editRings.map((ring) => {
         const closed = [...ring, ring[0]];
-        const result = followNearbyLines(closed, lines);
-        return result === closed ? ring : result.slice(0, -1);
+        const result = followNearbyLines(closed, lines, BLEND_DISTANCE_M, BLEND_MIN_LENGTH_M);
+        return result === closed ? ring : removeSpikes(result.slice(0, -1));
       });
       if (next.every((ring, i) => ring === editRings[i])) {
         setNotice('No edge runs close to a property line. Drag a corner closer, then try again.');
@@ -1413,6 +1452,10 @@ export function App() {
     void loadElevationAround(thermalSpots, THERMAL_RADIUS_M).then(() => setElevationTick((n) => n + 1));
   }, [thermalSpotsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Stand ratings through the picked sit, kept until the sit or the data changes
+  // (the slider moving through the sit doesn't redo them).
+  const sitRatingCache = useRef<{ key: string; inputs: unknown[]; value: Record<string, SitSummary> } | null>(null);
+
   if (!hub.loaded) return <div className="fatal">Loading…</div>;
 
   const propertyName = (id: string | null) => hub.properties.find((p) => p.id === id)?.name ?? null;
@@ -1468,7 +1511,30 @@ export function App() {
   void elevationTick;
   const rateWithThermals = (stands: typeof forecastStands) =>
     ratingHour ? withThermals(rateStands(stands, ratingHour, sensitiveAreas), forecast, forecastTime ?? now, elevationAt, thermalInto) : [];
-  const ratedStands = rateWithThermals(forecastStands);
+  // A morning or evening sit is rated through the whole sit, every 15 minutes;
+  // the slider only moves the cones and thermal paths. A single hour picked
+  // from the strip is rated at that hour.
+  const forecastSits = (forecast ? sitsFor(forecast, now) : []).map((s) => {
+    const times = sitTimes[s.id];
+    return times ? { ...s, ...times, peak: Math.min(times.end, Math.max(times.start, s.peak)) } : s;
+  });
+  const pickedSit = forecastSits.find((s) => s.id === forecastSitId);
+  const sitRatings = (() => {
+    if (!forecast || !pickedSit || !forecastOpen) return null;
+    const key = `${pickedSit.id}|${Math.floor(pickedSit.start / 300_000)}|${Math.floor(pickedSit.end / 300_000)}|${elevationTick}|${forecastPropertyId}`;
+    const inputs = [forecast, hub.markers, hub.areas, hub.settings];
+    const cached = sitRatingCache.current;
+    if (cached && cached.key === key && cached.inputs.every((x, i) => x === inputs[i])) return cached.value;
+    const value = rateThroughSit(forecastStands, forecast, pickedSit, sensitiveAreas, elevationAt, thermalInto);
+    sitRatingCache.current = { key, inputs, value };
+    return value;
+  })();
+  const ratedStands = sortRated(
+    rateWithThermals(forecastStands).map((r) => {
+      const sit = sitRatings?.[r.stand.id];
+      return sit ? { ...r, rating: sit.rating, sit } : r;
+    }),
+  );
   const standRatings: Record<string, StandRating> | null =
     forecastOpen && ratingHour ? Object.fromEntries(ratedStands.map((r) => [r.stand.id, r.rating])) : null;
   // Scent cones: the stand you clicked, plus any rating groups switched on in the forecast.
@@ -1479,14 +1545,12 @@ export function App() {
   ].filter((r, i, all) => all.findIndex((o) => o.stand.id === r.stand.id) === i);
 
   // Deer activity for each morning and evening sit, and how huntable each stand is in the picked one.
-  const forecastSits = forecast ? sitsFor(forecast, now) : [];
   const activity: Record<string, WindowScore> = {};
   if (forecast && forecastOpen) {
     const reports = hub.reports.filter((r) => !forecastPropertyId || r.propertyId === forecastPropertyId);
     const input = { forecast, sits: forecastSits, cameras: cameraSummary, reports, rutPeak: hub.settings.rutPeak ?? DEFAULT_RUT_PEAK, now, useLocal: FORECAST_USES_LOCAL_DATA };
     for (const sit of forecastSits) if (sit.id !== 'now') activity[sit.id] = scoreWindow(input, sit);
   }
-  const pickedSit = forecastSits.find((s) => s.id === forecastSitId);
   const opportunities: Record<string, Opportunity> = {};
   if (forecast && pickedSit && activity[pickedSit.id]) {
     for (const r of ratedStands) opportunities[r.stand.id] = standOpportunity(activity[pickedSit.id], r, forecast, pickedSit);
@@ -1733,6 +1797,18 @@ export function App() {
         setForecastTime(sit.peak);
       }}
       onTimeChange={setForecastTime}
+      sitTimesChanged={!!forecastSitId && !!sitTimes[forecastSitId]}
+      onSitTimes={(start, end) => {
+        if (!forecastSitId) return;
+        setSitTimes((t) => ({ ...t, [forecastSitId]: { start, end } }));
+        setForecastTime((t) => Math.min(end, Math.max(start, t ?? start)));
+      }}
+      onSitTimesReset={() => {
+        if (!forecastSitId) return;
+        setSitTimes(({ [forecastSitId]: _drop, ...rest }) => rest);
+        const sit = forecast ? sitsFor(forecast, now).find((s) => s.id === forecastSitId) : undefined;
+        if (sit) setForecastTime((t) => Math.min(sit.end, Math.max(sit.start, t ?? sit.peak)));
+      }}
       onHourPick={(time) => {
         setForecastSitId(null);
         setForecastTime(time);
@@ -2261,7 +2337,12 @@ export function App() {
           <EditBar
             title={editTitle}
             rings={editRings}
-            trails={mode.target === 'property' ? nearTrails : [{ id: 'fit', name: 'Fit to property line' }, { id: 'property', name: 'Blend to property line' }, ...nearTrails]}
+            trails={[
+              ...(mode.target === 'property' ? [] : [{ id: 'fit', name: 'Fit to property line' }, { id: 'property', name: 'Blend to property line' }]),
+              ...(nearShapes.length > 1 ? [{ id: 'shapes', name: 'Blend to all shapes next to it' }] : []),
+              ...nearShapes.map((x) => ({ id: x.id, name: `Blend to ${x.name}` })),
+              ...nearTrails,
+            ]}
             onFollowTrail={followTrailEdge}
             canUndo={editHistory.length > 0}
             onUndo={undoEdit}

@@ -111,6 +111,8 @@ export function FieldApp() {
   const [data, setData] = useState<FieldData>(loadFieldData);
   // A scanned QR code opens the Camp tab with the code filled in.
   const [tab, setTab] = useState<Tab>(data.activeReportId ? 'hunt' : JOIN_CODE ? 'send' : 'map');
+  // A spot held on the map for the next pin (the pin tool drops there, not at your GPS spot).
+  const [pinSpot, setPinSpot] = useState<{ lat: number; lng: number } | null>(null);
   // The map stays once opened, so it doesn't reload each visit.
   const [mapOpened, setMapOpened] = useState(tab === 'map');
   useEffect(() => {
@@ -217,6 +219,8 @@ export function FieldApp() {
   // The map's tools: drop a pin, walk a trail or an area, take a soil test.
   const pinTool = (
     <PinTab
+      spot={pinSpot}
+      onClearSpot={() => setPinSpot(null)}
       status={statusOf}
       onResend={() => resend(data.pins.map((p) => p.id))}
       onClear={() => setData((d) => ({ ...d, pins: d.pins.filter((p) => !d.handled[p.id]) }))}
@@ -345,6 +349,8 @@ export function FieldApp() {
                 onData={setData}
                 onMessage={setMessage}
                 tools={{ pin: pinTool, walk: walkTool, soil: soilCard }}
+                pinSpot={pinSpot}
+                onPinSpot={setPinSpot}
               />
             </Suspense>
           </MapFallback>
@@ -375,6 +381,9 @@ export function FieldApp() {
 }
 
 function PinTab(props: {
+  // A spot picked by pressing and holding on the map; null drops at your GPS spot.
+  spot: { lat: number; lng: number } | null;
+  onClearSpot(): void;
   status(item: { id: string; updatedAt: string }): SentStatus;
   onResend(): void;
   onClear(): void;
@@ -385,10 +394,19 @@ function PinTab(props: {
   const { fix } = props;
   // A fix older than a minute may be from somewhere else; wait for a fresh one.
   const fresh = fix && Date.now() - fix.at < 60_000;
+  const { spot } = props;
 
   return (
     <section className="field-card">
-      <h2>Drop a pin where you're standing</h2>
+      <h2>{spot ? 'Drop a pin at the spot you held' : "Drop a pin where you're standing"}</h2>
+      {spot && (
+        <p className="field-hint">
+          The orange ring on the map.{' '}
+          <button className="field-link" onClick={props.onClearSpot}>
+            Use my GPS spot instead
+          </button>
+        </p>
+      )}
       <div className="type-grid">
         {[...PIN_TYPES, ...props.pinTypes.map((t) => t.id)].map((t) => (
           <button key={t} className={type === t ? 'active' : ''} onClick={() => setType(t)}>
@@ -406,17 +424,26 @@ function PinTab(props: {
 
       <button
         className="big-button"
-        disabled={!fresh}
+        disabled={!spot && !fresh}
         onClick={() => {
+          const label = pinTypeInfo(type, props.pinTypes).label;
+          if (spot) {
+            // Placed by hand on the map, so there's no GPS accuracy to give.
+            props.onAdd(record({ lat: spot.lat, lng: spot.lng, accuracyM: null, type, note: note.trim() || null, status: 'new' as const, markerId: null }));
+            setNote('');
+            props.onClearSpot();
+            props.onMessage(`${label} pin saved where you held.`);
+            return;
+          }
           if (!fix) return;
           props.onAdd(record({ lat: fix.lat, lng: fix.lng, accuracyM: Math.round(fix.accuracyM), type, note: note.trim() || null, status: 'new' as const, markerId: null }));
           setNote('');
-          props.onMessage(`${pinTypeInfo(type, props.pinTypes).label} pin saved (±${Math.round(fix.accuracyM)} m).`);
+          props.onMessage(`${label} pin saved (±${Math.round(fix.accuracyM)} m).`);
         }}
       >
-        {fresh ? `Drop ${pinTypeInfo(type, props.pinTypes).label.toLowerCase()} pin` : 'Waiting for GPS…'}
+        {spot || fresh ? `Drop ${pinTypeInfo(type, props.pinTypes).label.toLowerCase()} pin` : 'Waiting for GPS…'}
       </button>
-      {fix && fix.accuracyM > 25 && <p className="field-hint">GPS is rough right now (±{Math.round(fix.accuracyM)} m). Give it a minute in the open for a better fix.</p>}
+      {!spot && fix && fix.accuracyM > 25 && <p className="field-hint">GPS is rough right now (±{Math.round(fix.accuracyM)} m). Give it a minute in the open for a better fix.</p>}
 
       {props.pins.length > 0 && (
         <>

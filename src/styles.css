@@ -5253,9 +5253,6 @@ body.resizing {
 }
 
 /* Settings › Default looks: each kind folds open on its own. */
-.look-defaults {
-  padding-bottom: 0;
-}
 
 .settings-group .count {
   font-weight: 400;
@@ -5856,7 +5853,7 @@ body.resizing {
   color: var(--muted);
 }
 
-/* Hunt Forecast › On the map: scent cones and thermal paths side by side. */
+/* Hunt Forecast › Scent Impact: scent cones and thermal paths side by side. */
 .scent-card h2 {
   margin: 0;
 }
@@ -6050,6 +6047,11 @@ button.log-hunt.active {
   display: revert;
 }
 
+/* An area name keeps its icon beside it, not stacked on top. */
+.hover-labels .map-label.map-label-area.map-label-hover {
+  display: inline-flex;
+}
+
 .hover-labels .map-pin:hover .map-pin-label.label-collided,
 .hover-labels .hunt-spot:hover .hunt-spot-label.label-collided,
 .hover-labels .map-label.map-label-hover.label-collided {
@@ -6083,4 +6085,228 @@ button.log-hunt.active {
 .confirm-delete-question {
   font-size: 13px;
   font-weight: 600;
+}
+
+/* Scent Impact › How it Works: the button under the card, and its window. */
+.how-it-works-button {
+  display: block;
+  margin: 8px 0 0 auto;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.how-window {
+  width: min(720px, 100%);
+  height: min(820px, 100%);
+}
+
+.how-window-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 22px 22px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.how-window-body h3 {
+  margin: 18px 0 6px;
+  font-size: 16px;
+}
+
+.how-window-body p,
+.how-window-body ul {
+  margin: 0 0 8px;
+}
+
+.how-window-body ul {
+  padding-left: 20px;
+}
+
+.how-window-body li {
+  margin-bottom: 5px;
+}
+
+.how-table {
+  width: 100%;
+  margin: 4px 0 10px;
+  border-collapse: collapse;
+}
+
+.how-table th,
+.how-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.how-table th {
+  width: 120px;
+  white-space: nowrap;
+}
+
+/* Stand picks through the whole hunt: a bar for each stand colored by its
+   rating over the sit, with a line at the slider's time. */
+.stand-picks-note {
+  margin: 2px 0 6px;
+}
+
+.sit-strip {
+  position: relative;
+  display: flex;
+  height: 6px;
+  margin: 5px 0 4px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--fill);
+}
+
+.sit-strip-part.rating-good {
+  background: #34c759;
+}
+
+.sit-strip-part.rating-ok {
+  background: #ffcc00;
+}
+
+.sit-strip-part.rating-bad {
+  background: #ff453a;
+}
+
+.sit-strip-part.rating-unset {
+  background: #8e8e93;
+}
+
+.sit-strip-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+}
+
+.verdict-at {
+  font-size: 11px;
+  color: var(--muted);
+  align-self: center;
+}
+
+/* Stand picks: the hunt's start and end, each a card with up and down
+   arrows (a quarter hour a tap), like the rest of the forecast. */
+.sit-times {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+
+.sit-times-dash {
+  color: var(--muted);
+}
+
+.time-stepper {
+  display: flex;
+  align-items: stretch;
+  border-radius: 12px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.time-stepper-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 10px;
+  min-width: 0;
+}
+
+.time-stepper-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.time-stepper-text strong {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.time-stepper-arrows {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+}
+
+.time-stepper-arrows button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.time-stepper-arrows button + button {
+  border-top: 1px solid var(--border);
+}
+
+.time-stepper-arrows button:hover:not(:disabled) {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.time-stepper-arrows button:disabled {
+  opacity: 0.3;
+}
+
+.sit-times-reset {
+  display: block;
+  margin: 4px 0 0 auto;
+  font-size: 12px;
+}
+
+/* Settings › Default looks: a box around its groups (Pins, Trails, Areas,
+   property and section lines), with a bigger heading, so it's clearly the
+   heading over them and not one more group. */
+.settings-block {
+  display: flex;
+  flex-direction: column;
+  margin: 18px 0 6px;
+  padding: 10px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--fill);
+}
+
+.settings-block-title {
+  margin: 0 8px 2px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.settings-block > .hint {
+  margin: 0 8px 4px;
+}
+
+.settings-block .settings-group {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-block .settings-group h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-block .reset-look {
+  margin: 10px 8px 0;
 }

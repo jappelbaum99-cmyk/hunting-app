@@ -135,7 +135,9 @@ export function EditBar(props: {
           title="Where this edge runs close to the line, it moves onto it"
         >
           <option value="">Follow a line…</option>
-          {props.trails.filter((t) => t.id !== 'property' && t.id !== 'fit').length > 1 && <option value="all">All trails nearby</option>}
+          {props.trails.filter((t) => !['property', 'fit', 'shapes'].includes(t.id) && !t.id.startsWith('area:') && !t.id.startsWith('section:')).length > 1 && (
+            <option value="all">All trails nearby</option>
+          )}
           {props.trails.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}

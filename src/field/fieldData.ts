@@ -18,7 +18,9 @@ export interface FieldStand {
 // Phone map: names and lines you can turn on and off, and how big things draw.
 export type MapLabelKind = 'properties' | 'sections' | 'areas' | 'trails' | 'stands' | 'pins' | 'small';
 export type MapLineKind = 'property' | 'section' | 'area' | 'trail';
-export type MapSize = 'small' | 'medium' | 'large';
+// Smaller, Standard ('small', the default) and Larger ('medium'). 'large' is
+// from before and shows as Larger.
+export type MapSize = 'smaller' | 'small' | 'medium' | 'large';
 
 export type PhoneLidarStyle = 'stretch' | 'shade' | 'relief';
 
@@ -67,6 +69,8 @@ export interface FieldData {
     pinSize?: MapSize;
     lineSize?: MapSize;
     textSize?: MapSize;
+    // Pin types turned off on the map (rubs, scrapes...), by type id.
+    hiddenPins?: string[];
   };
   // Properties whose map tiles are saved on this phone, by property id.
   offlineMaps?: Record<string, { savedAt: string; tiles: number; failed: number; layers: string }>;

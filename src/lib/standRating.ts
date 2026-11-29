@@ -7,6 +7,7 @@ import { scentCone } from '@/lib/scent';
 import { COMPASS_POINTS, type CompassPoint, type MapArea, type MapMarker } from '@/types/models';
 import type { Forecast, ForecastHour } from '@/lib/weather';
 import type { StandThermal } from '@/lib/thermals';
+import type { SitSummary } from '@/lib/sitRating';
 
 export type StandRating = 'good' | 'ok' | 'bad' | 'unset';
 
@@ -22,6 +23,9 @@ export interface RatedStand {
   scentInto: string[];
   // Where thermals take the scent, once lidar elevation has loaded.
   thermal?: StandThermal;
+  // With a morning or evening sit picked: the stand through the whole sit.
+  // `rating` is then the whole sit's; `reason` and the verdicts stay the moment's.
+  sit?: SitSummary;
 }
 
 
@@ -89,6 +93,17 @@ function rateWind(stand: MapMarker, hour: ForecastHour): { rating: StandRating; 
 }
 
 const ORDER: Record<StandRating, number> = { good: 0, ok: 1, bad: 2, unset: 3 };
+
+// Good first, then Maybe, Bad, unset; within a group the most good time first, then by name.
+export function sortRated<T extends { stand: MapMarker; rating: StandRating; sit?: SitSummary }>(rated: T[]): T[] {
+  return [...rated].sort(
+    (a, b) =>
+      ORDER[a.rating] - ORDER[b.rating] ||
+      (b.sit?.good ?? 0) - (a.sit?.good ?? 0) ||
+      (a.sit?.bad ?? 0) - (b.sit?.bad ?? 0) ||
+      a.stand.name.localeCompare(b.stand.name, undefined, { numeric: true }),
+  );
+}
 
 export function rateStands(stands: MapMarker[], hour: ForecastHour, sensitiveAreas: MapArea[] = []): RatedStand[] {
   return stands

@@ -315,3 +315,29 @@ export function followTrail(ring: Position[], parts: Position[][], distanceM = T
   // Keep the shape as it was if following would collapse it.
   return cleaned.length >= 4 && areaM2(cleaned) >= areaM2(ring) / 3 ? cleaned : ring;
 }
+
+// How far an edge can be from a neighbor's and still be blended into it, when
+// you ask for it in Edit shape (wider than the automatic blend while drawing).
+export const BLEND_DISTANCE_M = 30;
+export const BLEND_MIN_LENGTH_M = 25;
+
+// Drops corners where the outline doubles straight back on itself (a spike left
+// when a corner sat just past where a neighbor's edge ends). Open ring in, open ring out.
+export function removeSpikes(ring: Position[]): Position[] {
+  let pts = ring;
+  for (let pass = 0; pass < 3; pass++) {
+    const next = pts.filter((p, i) => {
+      const a = pts[(i + pts.length - 1) % pts.length];
+      const b = pts[(i + 1) % pts.length];
+      const u = [p[0] - a[0], p[1] - a[1]];
+      const v = [b[0] - p[0], b[1] - p[1]];
+      const lu = Math.hypot(u[0], u[1]);
+      const lv = Math.hypot(v[0], v[1]);
+      if (lu === 0 || lv === 0) return false;
+      return (u[0] * v[0] + u[1] * v[1]) / (lu * lv) > -0.98;
+    });
+    if (next.length === pts.length || next.length < 3) return next.length < 3 ? pts : next;
+    pts = next;
+  }
+  return pts;
+}

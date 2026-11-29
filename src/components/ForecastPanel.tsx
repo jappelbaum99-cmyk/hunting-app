@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { THERMAL_RATING_LABELS, thermalSummary, type ThermalState } from '@/lib/thermals';
 import { Icon } from '@/components/Icon';
 
@@ -7,6 +8,7 @@ import { DEFAULT_RUT_PEAK, drivers, rutPhase, type Opportunity, type WindowScore
 import { compassPointOf, RATING_LABELS, todayIndex, type RatedStand, type Sit, type StandRating } from '@/lib/standRating';
 import { hourAt, hoursBetween, weatherAt, type Forecast, type ForecastHour, formatPressure, inHg, pressureAt } from '@/lib/weather';
 import type { Property } from '@/types/models';
+import type { SitSummary } from '@/lib/sitRating';
 
 export type ForecastState =
   | { status: 'loading' }
@@ -39,6 +41,10 @@ interface ForecastPanelProps {
   onTimeChange(time: number): void;
   // A single hour picked from the strip, leaving the sit.
   onHourPick(time: number): void;
+  // The picked sit's start and end changed by hand, and put back.
+  sitTimesChanged: boolean;
+  onSitTimes(start: number, end: number): void;
+  onSitTimesReset(): void;
   onPickStand(id: string): void;
   onRefresh(): void;
   onClose(): void;
@@ -179,7 +185,14 @@ function ReadyForecast(props: ForecastPanelProps & { forecast: Forecast }) {
         />
       )}
 
-      <StandList ratedStands={ratedStands} time={selectedTime} onPickStand={props.onPickStand} coneGroups={props.coneGroups} onToggleCones={props.onToggleCones} opportunities={props.opportunities} />
+      <StandList
+        ratedStands={ratedStands}
+        sit={sit}
+        sitTimesChanged={props.sitTimesChanged}
+        onSitTimes={props.onSitTimes}
+        onSitTimesReset={props.onSitTimesReset}
+        time={selectedTime}
+        onPickStand={props.onPickStand} coneGroups={props.coneGroups} onToggleCones={props.onToggleCones} opportunities={props.opportunities} />
 
       <section className="sidebar-section stand-test-card">
         <div>
@@ -408,6 +421,10 @@ function HourWeather({ forecast, hour }: { forecast: Forecast; hour: ForecastHou
 
 function StandList({
   ratedStands,
+  sit,
+  sitTimesChanged,
+  onSitTimes,
+  onSitTimesReset,
   time,
   onPickStand,
   coneGroups,
@@ -415,6 +432,10 @@ function StandList({
   opportunities,
 }: {
   ratedStands: RatedStand[];
+  sit: Sit | null;
+  sitTimesChanged: boolean;
+  onSitTimes(start: number, end: number): void;
+  onSitTimesReset(): void;
   time: number;
   onPickStand(id: string): void;
   coneGroups: StandRating[];
@@ -424,7 +445,42 @@ function StandList({
   if (ratedStands.length === 0) return <p className="empty">Add stands with their good winds to get recommendations.</p>;
   return (
     <>
-      <h2 className="stand-picks-head">Stand picks for {formatClock(time)}</h2>
+      {sit ? (
+        <>
+          <h2 className="stand-picks-head">Stand picks</h2>
+          <div className="sit-times">
+            <TimeStepper
+              label="Start"
+              time={sit.start}
+              onStep={(dir) => {
+                const start = stepTime(sit.start, dir);
+                if (sit.end - start >= MIN_SIT_MS) onSitTimes(start, sit.end);
+              }}
+              canUp={sit.end - stepTime(sit.start, 1) >= MIN_SIT_MS}
+            />
+            <span className="sit-times-dash" aria-hidden>
+              –
+            </span>
+            <TimeStepper
+              label="End"
+              time={sit.end}
+              onStep={(dir) => {
+                const end = stepTime(sit.end, dir);
+                if (end - sit.start >= MIN_SIT_MS) onSitTimes(sit.start, end);
+              }}
+              canDown={stepTime(sit.end, -1) - sit.start >= MIN_SIT_MS}
+            />
+          </div>
+          {sitTimesChanged && (
+            <button className="link sit-times-reset" onClick={onSitTimesReset}>
+              Back to the usual times
+            </button>
+          )}
+          <p className="hint stand-picks-note">Rated through the whole hunt; change the times to match yours. The bar under each stand shows when it's good, maybe or bad; the line is the slider's time.</p>
+        </>
+      ) : (
+        <h2 className="stand-picks-head">Stand picks for {formatClock(time)}</h2>
+      )}
       {GROUPS.map((group) => {
         const items = ratedStands.filter((r) => r.rating === group);
         if (items.length === 0) return null;
@@ -450,8 +506,10 @@ function StandList({
                     <span className={`swatch rating-${r.rating}`} />
                     <span className="rated-text">
                       <span className="row-title">{r.stand.name}</span>
+                      {r.sit && sit && <SitStrip summary={r.sit} sit={sit} time={time} />}
                       {r.windRating !== 'unset' && (
                         <span className="verdicts">
+                          {r.sit && <span className="verdict-at">At {formatClock(time)}</span>}
                           <span className={`verdict v-${r.windRating}`}>Wind {WIND_WORDS[r.windRating]}</span>
                           {r.thermal && r.thermal.phase !== undefined && !r.thermal.reason.startsWith('Thermals: terrain') && (
                             <span className={`verdict v-${r.thermal.rating}`} title={r.thermal.rating === 'weak' ? 'The wind is strong enough that thermals only bend the scent' : undefined}>
@@ -460,7 +518,7 @@ function StandList({
                           )}
                         </span>
                       )}
-                      <span className="row-detail">{r.reason}</span>
+                      <span className="row-detail">{r.sit ? r.sit.summary : r.reason}</span>
                       {r.thermal && !r.reason.startsWith('Thermals') && <span className="row-detail thermal-note">{r.thermal.reason}</span>}
                     </span>
                     {opportunities[r.stand.id] && (
@@ -476,6 +534,64 @@ function StandList({
         );
       })}
     </>
+  );
+}
+
+// The shortest hunt the times can be set to.
+const MIN_SIT_MS = 30 * 60_000;
+
+const STEP_MS = 15 * 60_000;
+
+// The next quarter hour up or down: 5:58 goes to 6:00 or 5:45, 6:15 to 6:30 or 6:00.
+function stepTime(time: number, dir: 1 | -1): number {
+  const offset = new Date(time).getTimezoneOffset() * 60_000;
+  const local = time - offset;
+  const snapped = dir === 1 ? Math.floor(local / STEP_MS) * STEP_MS + STEP_MS : Math.ceil(local / STEP_MS) * STEP_MS - STEP_MS;
+  return snapped + offset;
+}
+
+// A time with up and down arrows, a quarter hour a tap.
+function TimeStepper(props: { label: string; time: number; onStep(dir: 1 | -1): void; canUp?: boolean; canDown?: boolean }) {
+  const { canUp = true, canDown = true } = props;
+  return (
+    <div className="time-stepper" role="group" aria-label={`${props.label} time`}>
+      <span className="time-stepper-text">
+        <span className="time-stepper-label">{props.label}</span>
+        <strong>{formatClock(props.time)}</strong>
+      </span>
+      <span className="time-stepper-arrows">
+        <button onClick={() => props.onStep(1)} disabled={!canUp} aria-label={`${props.label} 15 minutes later`} title="15 minutes later">
+          <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden>
+            <path d="M1.5 6.5 6 2l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <button onClick={() => props.onStep(-1)} disabled={!canDown} aria-label={`${props.label} 15 minutes earlier`} title="15 minutes earlier">
+          <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden>
+            <path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </span>
+    </div>
+  );
+}
+
+// A stand through the sit: a bar colored by its rating over time, with a line
+// at the slider's time.
+function SitStrip({ summary, sit, time }: { summary: SitSummary; sit: Sit; time: number }) {
+  const total = Math.max(1, sit.end - sit.start);
+  const at = Math.min(1, Math.max(0, (time - sit.start) / total));
+  return (
+    <span className="sit-strip" aria-label={summary.summary}>
+      {summary.stretches.map((s) => (
+        <span
+          key={s.start}
+          className={`sit-strip-part rating-${s.rating}`}
+          style={{ width: `${((s.end - s.start) / total) * 100}%` }}
+          title={`${formatClock(s.start)} – ${formatClock(s.end)}: ${RATING_LABELS[s.rating]}. ${s.reason}`}
+        />
+      ))}
+      <span className="sit-strip-now" style={{ left: `${at * 100}%` }} />
+    </span>
   );
 }
 
@@ -657,8 +773,8 @@ function ActivityCard({
   );
 }
 
-// What scent shows on the map: every stand's cone, and where thermals carry it,
-// side by side, with what the thermals are doing at the picked time.
+// Scent Impact: every stand's cone and where thermals carry it, side by side,
+// with what the thermals are doing at the picked time, and How it Works.
 function ScentCard(props: {
   thermal: ThermalState | null;
   showThermals: boolean;
@@ -670,10 +786,10 @@ function ScentCard(props: {
   const { thermal, coneGroups } = props;
   const present = GROUPS.filter((g) => props.ratedStands.some((r) => r.rating === g));
   const allOn = present.length > 0 && present.every((g) => coneGroups.includes(g));
-  const someOn = coneGroups.length > 0;
+  const [howOpen, setHowOpen] = useState(false);
   return (
     <section className={`sidebar-section scent-card${thermal ? ` thermal-card thermal-${thermal.phase}` : ''}`}>
-      <h2>On the map</h2>
+      <h2>Scent Impact</h2>
       <div className="scent-toggles">
         <button
           className={`cone-toggle${allOn ? ' on' : ''}`}
@@ -694,11 +810,128 @@ function ScentCard(props: {
           </button>
         )}
       </div>
-      <p className="hint">
-        {someOn && !allOn ? 'Cones show for the groups turned on below. ' : ''}Click a stand for just its cone.{thermal ? ' Thermal paths follow the cones.' : ''}
-      </p>
       {thermal && <ThermalNow thermal={thermal} />}
+      <button className="link how-it-works-button" onClick={() => setHowOpen(true)}>
+        How it Works
+      </button>
+      {howOpen && <HowItWorks onClose={() => setHowOpen(false)} />}
     </section>
+  );
+}
+
+// How the scent cones, thermals and wind are worked out, in plain words, with
+// the numbers the hub actually uses (src/lib/scent.ts and src/lib/thermals.ts).
+function HowItWorks(props: { onClose(): void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [props]);
+  return createPortal(
+    <div className="soil-window-backdrop" role="dialog" aria-label="How scent and thermals work" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
+      <div className="soil-window how-window">
+        <header className="soil-window-head">
+          <h2>How it Works</h2>
+          <button className="icon" onClick={props.onClose} title="Close" aria-label="Close">
+            <Icon name="close" size={16} />
+          </button>
+        </header>
+        <div className="how-window-body">
+          <section>
+            <h3>Two things move your scent</h3>
+            <p>
+              <strong>Wind</strong> pushes scent downwind in a wedge. <strong>Thermals</strong> are slow drifts of air up or down slopes as the ground warms and cools. When the wind
+              is light, thermals steer the scent along the land. When the wind blows, the wind wins.
+            </p>
+          </section>
+
+          <section>
+            <h3>Scent cones (the wind)</h3>
+            <ul>
+              <li>Each cone is the ground downwind of a stand where a deer could smell you, using the forecast wind for the picked time.</li>
+              <li>Steady wind carries scent farther and tighter: the cone is about 125 m plus 12½ m for every mph, up to 300 m (330 yd), and 30° wide.</li>
+              <li>Gusty wind (gusts well over the steady wind) spreads it to about 45° wide.</li>
+              <li>Under 3 mph scent pools and swirls, so the cone is short (75 m) and wide (90°).</li>
+              <li>The middle of the cone is darker: that's where scent is strongest.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Thermals (the sun on the ground)</h3>
+            <ul>
+              <li>
+                <strong>Falling:</strong> in the evening, at night and early morning the ground cools, and the air on it sinks and drains downhill into draws and bottoms. Hunt
+                above where deer travel.
+              </li>
+              <li>
+                <strong>Rising:</strong> once the sun warms the ground enough, air flows up the slopes toward the ridges. Hunt below where deer travel.
+              </li>
+              <li>
+                <strong>Switching:</strong> in between, the air swirls and scent goes every way for a while, usually an hour or two after sunrise and before sunset.
+              </li>
+              <li>
+                The switch is worked out from the sunshine forecast for each hour (Open-Meteo), so a cloudy morning turns over later than a clear one. On flat ground on a clear
+                November day, it turns uphill about 1½ hours after sunrise and back downhill about 1¼ hours before sunset.
+              </li>
+              <li>
+                Which way a slope faces changes that: an east slope warms and turns uphill earlier in the morning, a west slope stays warm later in the afternoon, and a steep
+                north slope in winter may barely turn at all. Each stand uses the slope under it from the lidar.
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>When wind beats thermals</h3>
+            <table className="how-table">
+              <tbody>
+                <tr>
+                  <th>Under 5 mph</th>
+                  <td>Thermals lead. Scent follows the slope.</td>
+                </tr>
+                <tr>
+                  <th>5 to 12 mph</th>
+                  <td>Both matter. The more the wind, the less the thermals steer.</td>
+                </tr>
+                <tr>
+                  <th>Over 12 mph</th>
+                  <td>The wind carries the scent; thermals only bend it a little.</td>
+                </tr>
+              </tbody>
+            </table>
+            <p>
+              Thermals are called <strong>strong</strong>, <strong>moderate</strong> or <strong>weak</strong> from how hard the sun or the cooling drives them (clear nights
+              drain hardest) against the wind they're up against.
+            </p>
+            <p>
+              <strong>Shelter:</strong> the forecast wind is for open ground. A stand with higher ground upwind of it (a ridge between it and the wind, or the wall of a hollow
+              it's in, checked out to 300 m on the lidar) feels as little as a quarter of that wind, so thermals can still lead there on a windy day. The stand's note says
+              when that happens.
+            </p>
+          </section>
+
+          <section>
+            <h3>Thermal paths</h3>
+            <ul>
+              <li>Starting at each stand, the path follows the lidar ground in small steps: down the steepest slope when falling, up it when rising.</li>
+              <li>The wind bends the path as much as it outweighs the thermals.</li>
+              <li>The path ends where scent pools in a low spot, tops out on a ridge, or after about 320 m.</li>
+              <li>If the path runs into a bedding area or sanctuary while thermals are strong enough to matter, the stand is rated Bad for that time.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>How sure is this?</h3>
+            <p>
+              Uphill air in the day and downhill air at night is well known mountain weather (scientists call them anabatic and katabatic winds), and it's the same thing
+              hunters notice in the field. The hub's numbers (when it switches, the 5 and 12 mph lines, cone sizes) are rules of thumb built on that, not a full air
+              simulation. It doesn't see trees, brush or swirls around a field edge, and the forecast wind is for open ground, so treat the map as a guide. Check the wind at
+              the stand with a puffer or milkweed before you climb.
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -708,7 +941,7 @@ function ThermalNow({ thermal }: { thermal: ThermalState }) {
     thermal.phase === 'switching'
       ? 'Air is changing direction; scent swirls around the stand for a while.'
       : thermal.strength === 'weak'
-        ? 'The wind is carrying most of the scent; thermals only bend it.'
+        ? null
         : thermal.phase === 'falling'
           ? 'Scent sinks and drains downhill into draws and bottoms. Hunt above where deer travel.'
           : 'Scent rises up the slopes toward the ridges. Hunt below where deer travel.';
@@ -720,7 +953,7 @@ function ThermalNow({ thermal }: { thermal: ThermalState }) {
       >
         Thermals: {thermalSummary(thermal)}
       </p>
-      <p className="hint">{advice}</p>
+      {advice && <p className="hint">{advice}</p>}
     </div>
   );
 }

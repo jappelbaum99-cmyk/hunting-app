@@ -88,14 +88,17 @@ const LINE_KINDS: { kind: MapLineKind; label: string; layers: string[] }[] = [
   { kind: 'area', label: 'Areas', layers: ['area-fill', 'area-line'] },
   { kind: 'trail', label: 'Trails', layers: ['trail-line', 'trail-dashed'] },
 ];
+// Standard is what used to be Small, which reads best on a phone.
 const SIZES: { size: MapSize; label: string }[] = [
-  { size: 'small', label: 'Small' },
-  { size: 'medium', label: 'Medium' },
-  { size: 'large', label: 'Large' },
+  { size: 'smaller', label: 'Smaller' },
+  { size: 'small', label: 'Standard' },
+  { size: 'medium', label: 'Larger' },
 ];
-const PIN_SCALE: Record<MapSize, number> = { small: 0.75, medium: 1, large: 1.45 };
-const LINE_SCALE: Record<MapSize, number> = { small: 0.6, medium: 1, large: 1.8 };
-const TEXT_SCALE: Record<MapSize, number> = { small: 0.85, medium: 1, large: 1.3 };
+const PIN_SCALE: Record<MapSize, number> = { smaller: 0.55, small: 0.75, medium: 1, large: 1 };
+const LINE_SCALE: Record<MapSize, number> = { smaller: 0.4, small: 0.6, medium: 1, large: 1 };
+const TEXT_SCALE: Record<MapSize, number> = { smaller: 0.72, small: 0.85, medium: 1, large: 1 };
+// A size saved before (Large) counts as Larger.
+const sizeOf = (size: MapSize | undefined): MapSize => (size === 'large' ? 'medium' : (size ?? 'small'));
 // Line widths at medium; the line size multiplies them.
 const LINE_WIDTHS: Record<string, maplibregl.ExpressionSpecification | number> = {
   'area-line': 1.5,
@@ -227,6 +230,18 @@ function setBase(map: maplibregl.Map, base: Base, contours: boolean, lidarStyle:
   map.setPaintProperty('section-line', 'line-color', base === 'topo' ? '#5a3d2b' : SECTION_COLOR);
 }
 
+// A row in the Labels sheet: a name (with the pin's color) and an on/off switch,
+// the whole row tappable.
+function SwitchRow(props: { label: string; on: boolean; dot?: string; onToggle(): void }) {
+  return (
+    <button className="fm-switch-row" role="switch" aria-checked={props.on} onClick={props.onToggle}>
+      {props.dot && <i className="fm-switch-dot" style={{ background: props.dot }} aria-hidden />}
+      <span className="fm-switch-label">{props.label}</span>
+      <span className={`fm-switch${props.on ? ' on' : ''}`} aria-hidden />
+    </button>
+  );
+}
+
 function labelEl(text: string, className: string): HTMLElement {
   const el = document.createElement('div');
   el.classList.add('fm-label', className);
@@ -241,8 +256,11 @@ export function MapTab(props: {
   gpsError: string | null;
   onData(update: (d: FieldData) => FieldData): void;
   onMessage(text: string): void;
-  // Drop a pin, walk a trail or an area, and soil tests: opened from the buttons along the bottom.
+  // Drop a pin, walk a trail or an area, and soil tests: opened from the Drop pin button and its menu.
   tools: Record<Tool, ReactNode>;
+  // A spot held on the map for the next pin, and setting it.
+  pinSpot: { lat: number; lng: number } | null;
+  onPinSpot(spot: { lat: number; lng: number } | null): void;
 }) {
   const { visible, data, fix } = props;
   const box = useRef<HTMLDivElement>(null);
@@ -259,9 +277,11 @@ export function MapTab(props: {
   const PHONE_LAYERS = phoneLayers(SAVED_BASES, lidarStyle);
   const labelOn = (kind: MapLabelKind) => prefs.labelKinds?.[kind] ?? (prefs.labels === false ? false : LABEL_KINDS.find((k) => k.kind === kind)!.on);
   const lineOn = (kind: MapLineKind) => prefs.lineKinds?.[kind] ?? true;
-  const pinSize = prefs.pinSize ?? 'medium';
-  const lineSize = prefs.lineSize ?? 'medium';
-  const textSize = prefs.textSize ?? 'medium';
+  const pinSize = sizeOf(prefs.pinSize);
+  const lineSize = sizeOf(prefs.lineSize);
+  const textSize = sizeOf(prefs.textSize);
+  const hiddenPins = prefs.hiddenPins ?? [];
+  const hiddenKey = hiddenPins.join(',');
   // For the effects below: changes when any label choice does.
   const labelKey = LABEL_KINDS.map((k) => (labelOn(k.kind) ? 1 : 0)).join('');
   const lineKey = LINE_KINDS.map((k) => (lineOn(k.kind) ? 1 : 0)).join('');
@@ -290,6 +310,18 @@ export function MapTab(props: {
   const [sheet, setSheet] = useState(false);
   // The tool panel open over the bottom of the map, if any.
   const [tool, setTool] = useState<Tool | null>(null);
+  // The Walk area / Soil test menu by the Drop pin button.
+  const [addMenu, setAddMenu] = useState(false);
+  // For the press-and-hold handler, made once with the map.
+  const holdBlocked = useRef(false);
+  holdBlocked.current = !!tool || !!moving;
+  const onHoldRef = useRef<(spot: { lat: number; lng: number }) => void>(() => {});
+  onHoldRef.current = (spot) => {
+    setPicked(null);
+    setAddMenu(false);
+    props.onPinSpot(spot);
+    setTool('pin');
+  };
   const [saving, setSaving] = useState<{ id: string; done: number; total: number } | null>(null);
   const [usedMb, setUsedMb] = useState<number | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -325,6 +357,41 @@ export function MapTab(props: {
       setFollow(false);
       setUsedGps(false);
     });
+    // Press and hold on the map (one finger, without moving) drops a pin right
+    // there; on a computer, right-click does.
+    let hold: { timer: number; x: number; y: number } | null = null;
+    const endHold = () => {
+      if (hold) window.clearTimeout(hold.timer);
+      hold = null;
+    };
+    const holdAt = (lng: number, lat: number) => {
+      if (holdBlocked.current) return;
+      navigator.vibrate?.(25);
+      onHoldRef.current({ lat, lng });
+    };
+    map.on('touchstart', (e) => {
+      endHold();
+      if (e.originalEvent.touches.length !== 1) return;
+      const { lng, lat } = e.lngLat;
+      hold = { x: e.point.x, y: e.point.y, timer: window.setTimeout(() => {
+        hold = null;
+        holdAt(lng, lat);
+      }, 550) };
+    });
+    map.on('touchmove', (e) => {
+      if (hold && (e.originalEvent.touches.length !== 1 || Math.hypot(e.point.x - hold.x, e.point.y - hold.y) > 10)) endHold();
+    });
+    map.on('touchend', endHold);
+    map.on('touchcancel', endHold);
+    map.on('movestart', (e) => {
+      if ((e as { originalEvent?: Event }).originalEvent) endHold();
+    });
+    map.on('contextmenu', (e) => {
+      // Phones that also send a context menu on a long press: the timer has it.
+      if ((e.originalEvent as PointerEvent).pointerType === 'touch') return;
+      e.preventDefault();
+      holdAt(e.lngLat.lng, e.lngLat.lat);
+    });
     // Only while moving a pin, so panning normally doesn't redraw this panel.
     map.on('move', () => {
       if (!movingRef.current) return;
@@ -339,6 +406,30 @@ export function MapTab(props: {
       mapRef.current = null;
     };
   }, []);
+
+  // The spot held for the next pin: an orange ring on the map while the pin tool is open.
+  const heldMarker = useRef<maplibregl.Marker | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    heldMarker.current?.remove();
+    heldMarker.current = null;
+    if (!map || !props.pinSpot || tool !== 'pin') return;
+    const el = document.createElement('div');
+    el.classList.add('fm-held-spot');
+    heldMarker.current = new maplibregl.Marker({ element: el }).setLngLat([props.pinSpot.lng, props.pinSpot.lat]).addTo(map);
+  }, [props.pinSpot, tool]);
+  // Any tap on the map closes the Walk area / Soil test menu.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !addMenu) return;
+    const close = () => setAddMenu(false);
+    map.on('click', close);
+    map.on('dragstart', close);
+    return () => {
+      map.off('click', close);
+      map.off('dragstart', close);
+    };
+  }, [addMenu]);
 
   // Hidden tabs have no size; the map needs telling when it shows again.
   useEffect(() => {
@@ -378,6 +469,7 @@ export function MapTab(props: {
     markers.current.forEach((m) => m.remove());
     const list: maplibregl.Marker[] = [];
     const pin = (p: Picked & { color: string; mine?: boolean }) => {
+      if (p.type && hiddenPins.includes(p.type)) return;
       const small = !!p.type && SMALL_PINS.includes(p.type);
       const el = document.createElement('button');
       el.classList.add('fm-pin');
@@ -414,7 +506,18 @@ export function MapTab(props: {
       pin({ id: p.id, source: 'mine', name: p.note || info.label, kind: `${info.label} (yours, not on the hub yet)`, lat: p.lat, lng: p.lng, color: info.color, mine: true, type: p.type });
     }
     markers.current = list;
-  }, [ready, campMap, data.stands, data.pins, data.handled, data.pinTypes, labelKey, pinSize]);
+  }, [ready, campMap, data.stands, data.pins, data.handled, data.pinTypes, labelKey, pinSize, hiddenKey]);
+
+  // The pin types on this map, for turning each on and off: stands and blinds first.
+  const pinKinds = (() => {
+    const types = new Set<string>();
+    if (campMap) for (const p of campMap.pins) types.add(p.type);
+    else if (data.stands.length) types.add('stand');
+    for (const p of data.pins) if (!p.deletedAt && !data.handled[p.id] && !p.soil) types.add(p.type);
+    return [...types]
+      .map((type) => ({ type, info: pinTypeInfo(type, data.pinTypes), spot: isHuntingSpot(type, data.pinTypes) }))
+      .sort((a, b) => Number(b.spot) - Number(a.spot) || a.info.label.localeCompare(b.info.label));
+  })();
 
   useEffect(() => {
     for (const m of markers.current) m.getElement().classList.remove('fm-moving');
@@ -755,7 +858,14 @@ export function MapTab(props: {
         <div className="fm-panel">
           <div className="fm-panel-head">
             <span className="fm-grip" />
-            <button className="fm-close" onClick={() => setTool(null)} aria-label="Back to the map">
+            <button
+              className="fm-close"
+              onClick={() => {
+                setTool(null);
+                props.onPinSpot(null);
+              }}
+              aria-label="Back to the map"
+            >
               <Icon name="close" size={18} />
             </button>
           </div>
@@ -774,18 +884,61 @@ export function MapTab(props: {
               <i /> Soil test · {data.pins.filter((p) => p.soil?.runId === data.soilRun?.id).length} cores · tap to add a core
             </button>
           )}
-          <div className="fm-actions">
-            <button onClick={() => setTool('pin')}>
-              <Icon name="pin" size={22} />
+          {addMenu && (
+            <div className="fm-add-menu" role="menu">
+              <button
+                role="menuitem"
+                className={data.activeWalk ? 'active' : ''}
+                onClick={() => {
+                  setAddMenu(false);
+                  setTool('walk');
+                }}
+              >
+                <Icon name="track" size={22} />
+                <span>
+                  <strong>{data.activeWalk ? 'Back to the walk' : 'Walk area'}</strong>
+                  <small>Walk an edge or a trail; it draws as you go</small>
+                </span>
+              </button>
+              <button
+                role="menuitem"
+                className={data.soilRun ? 'active' : ''}
+                onClick={() => {
+                  setAddMenu(false);
+                  setTool('soil');
+                }}
+              >
+                <Icon name="rock" size={22} />
+                <span>
+                  <strong>{data.soilRun ? 'Back to the soil test' : 'Soil test'}</strong>
+                  <small>Mark where you take cores</small>
+                </span>
+              </button>
+              <p className="fm-add-tip">Tip: press and hold on the map to drop a pin right there.</p>
+            </div>
+          )}
+          <div className="fm-add">
+            <button
+              className="fm-add-main"
+              onClick={() => {
+                setAddMenu(false);
+                props.onPinSpot(null);
+                setTool('pin');
+              }}
+            >
+              <Icon name="pin" size={20} />
               Drop pin
             </button>
-            <button className={data.activeWalk ? 'active' : ''} onClick={() => setTool('walk')}>
-              <Icon name="track" size={22} />
-              {data.activeWalk ? 'Walking' : 'Walk area'}
-            </button>
-            <button className={data.soilRun ? 'active' : ''} onClick={() => setTool('soil')}>
-              <Icon name="rock" size={22} />
-              Soil test
+            <button
+              className={`fm-add-more${addMenu ? ' open' : ''}${data.activeWalk || data.soilRun ? ' busy' : ''}`}
+              onClick={() => setAddMenu((v) => !v)}
+              aria-expanded={addMenu}
+              aria-haspopup="menu"
+              aria-label="Walk area or soil test"
+            >
+              <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden>
+                <path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </button>
           </div>
         </div>
@@ -800,44 +953,50 @@ export function MapTab(props: {
                 <Icon name="close" size={18} />
               </button>
             </div>
-            <h3>Names</h3>
-            <div className="fm-toggles">
-              {LABEL_KINDS.map(({ kind, label }) => (
-                <button
-                  key={kind}
-                  className={labelOn(kind) ? 'active' : ''}
-                  aria-pressed={labelOn(kind)}
-                  onClick={() => setPrefs({ labelKinds: { ...prefs.labelKinds, [kind]: !labelOn(kind) } })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <h3>Lines</h3>
-            <div className="fm-toggles">
+            {pinKinds.length > 0 && (
+              <>
+                <h3>Pins</h3>
+                <div className="fm-switch-list">
+                  {pinKinds.map(({ type, info }) => {
+                    const on = !hiddenPins.includes(type);
+                    return (
+                      <SwitchRow
+                        key={type}
+                        label={info.label}
+                        on={on}
+                        dot={info.color}
+                        onToggle={() => setPrefs({ hiddenPins: on ? [...hiddenPins, type] : hiddenPins.filter((t) => t !== type) })}
+                      />
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            <h3>Lines and shapes</h3>
+            <div className="fm-switch-list">
               {LINE_KINDS.map(({ kind, label }) => (
-                <button
-                  key={kind}
-                  className={lineOn(kind) ? 'active' : ''}
-                  aria-pressed={lineOn(kind)}
-                  onClick={() => setPrefs({ lineKinds: { ...prefs.lineKinds, [kind]: !lineOn(kind) } })}
-                >
-                  {label}
-                </button>
+                <SwitchRow key={kind} label={label} on={lineOn(kind)} onToggle={() => setPrefs({ lineKinds: { ...prefs.lineKinds, [kind]: !lineOn(kind) } })} />
               ))}
             </div>
+            <h3>Names</h3>
+            <div className="fm-switch-list">
+              {LABEL_KINDS.map(({ kind, label }) => (
+                <SwitchRow key={kind} label={label} on={labelOn(kind)} onToggle={() => setPrefs({ labelKinds: { ...prefs.labelKinds, [kind]: !labelOn(kind) } })} />
+              ))}
+            </div>
+            <h3>Sizes</h3>
             {(
               [
-                ['Pin size', 'pinSize', pinSize],
-                ['Line size', 'lineSize', lineSize],
-                ['Name size', 'textSize', textSize],
+                ['Pins', 'pinSize', pinSize],
+                ['Lines', 'lineSize', lineSize],
+                ['Names', 'textSize', textSize],
               ] as const
             ).map(([title, key, now]) => (
               <div key={key} className="fm-size-row">
                 <span>{title}</span>
-                <div className="fm-sizes" role="group" aria-label={title}>
+                <div className="fm-sizes" role="radiogroup" aria-label={`${title} size`}>
                   {SIZES.map(({ size, label }) => (
-                    <button key={size} className={now === size ? 'active' : ''} aria-pressed={now === size} onClick={() => setPrefs({ [key]: size })}>
+                    <button key={size} role="radio" className={now === size ? 'active' : ''} aria-checked={now === size} onClick={() => setPrefs({ [key]: size })}>
                       {label}
                     </button>
                   ))}

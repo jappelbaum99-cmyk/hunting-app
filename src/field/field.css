@@ -1807,17 +1807,113 @@ textarea {
   background: rgba(240, 138, 36, 0.12);
 }
 
+/* Sizes: the name over a full-width picker of three, easy to tap. */
 .fm-size-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 12px;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.fm-size-row > span {
+  font-size: 14px;
 }
 
 .fm-sizes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.fm-sizes button {
+  min-height: 40px;
+  border: 1px solid transparent;
+}
+
+/* Labels sheet: its head stays put while the list scrolls. */
+.fm-display {
+  padding-top: 0;
+}
+
+.fm-display .fm-sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -16px;
+  padding: 14px 16px 8px;
+  background: var(--panel);
+}
+
+/* Rows with an on/off switch, like phone settings. */
+.fm-switch-list {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.fm-switch-row {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+
+.fm-switch-row:last-child {
+  border-bottom: none;
+}
+
+.fm-switch-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.8);
+}
+
+.fm-switch-label {
+  flex: 1;
+}
+
+.fm-switch {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 28px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.18);
+  transition: background 0.15s ease;
+}
+
+.fm-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease;
+}
+
+.fm-switch.on {
+  background: var(--accent);
+}
+
+.fm-switch.on::after {
+  transform: translateX(18px);
 }
 
 /* Harvests: "We got one" on the hunt screen and its form. */
@@ -2108,4 +2204,139 @@ polyline.where-path {
 .fm-bases.fm-sources button {
   padding: 6px 12px;
   font-size: 13px;
+}
+
+/* Map tab: the Drop pin button with a menu for Walk area and Soil test,
+   bottom right where the thumb is. */
+.fm-add {
+  align-self: flex-end;
+  display: flex;
+  border-radius: 16px;
+  background: var(--accent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.fm-add button {
+  display: flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  color: var(--on-accent);
+}
+
+.fm-add-main {
+  gap: 7px;
+  min-height: 50px;
+  padding: 0 16px 0 14px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.fm-add-more {
+  position: relative;
+  justify-content: center;
+  width: 46px;
+  border-left: 1px solid rgba(0, 0, 0, 0.2) !important;
+}
+
+.fm-add-more svg {
+  transition: transform 0.15s ease;
+}
+
+.fm-add-more.open svg {
+  transform: rotate(180deg);
+}
+
+/* A walk or soil test is going: a dot on the menu button. */
+.fm-add-more.busy::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff5a4a;
+  box-shadow: 0 0 0 2px var(--accent);
+  animation: fm-pulse 1.4s ease-in-out infinite;
+}
+
+.fm-add-menu {
+  align-self: flex-end;
+  width: min(300px, 100%);
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(28, 19, 13, 0.94);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+
+.fm-add-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.fm-add-menu button + button {
+  margin-top: 2px;
+}
+
+.fm-add-menu button:active,
+.fm-add-menu button.active {
+  background: var(--fill);
+}
+
+.fm-add-menu button span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fm-add-menu strong {
+  font-size: 15px;
+}
+
+.fm-add-menu small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.fm-add-tip {
+  margin: 4px 8px 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* A button that reads as a link. */
+.field-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+}
+
+/* The spot held for the next pin. */
+.fm-held-spot {
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: rgba(240, 138, 36, 0.25);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
 }
