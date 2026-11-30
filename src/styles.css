@@ -6966,3 +6966,326 @@ button.log-hunt.active {
   font-weight: 500;
   line-height: 1;
 }
+
+/* Land Management › Food Plots. */
+.plot-main {
+  overflow-y: auto;
+}
+
+.plot-detail {
+  display: grid;
+  gap: 14px;
+  padding: 16px 20px 24px;
+}
+
+.plot-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plot-detail-head h3 {
+  margin: 0 0 2px;
+  font-size: 20px;
+}
+
+.plot-sun {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+
+.plot-sun select {
+  width: auto;
+}
+
+.plot-sun .hint {
+  margin: 0;
+}
+
+.plot-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--fill);
+}
+
+.plot-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.plot-card > .hint {
+  margin: 0;
+}
+
+.plant-group h4 {
+  margin: 6px 0;
+  font-size: 14px;
+}
+
+.plant-group h4 .muted {
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.plant-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.plant-card {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.16);
+  font-size: 13px;
+}
+
+.plant-card.poor {
+  opacity: 0.6;
+}
+
+.plant-card-head {
+  display: grid;
+  gap: 1px;
+}
+
+.plant-card-head .muted {
+  font-size: 12px;
+}
+
+.plant-why,
+.plant-amount {
+  margin: 0;
+}
+
+.plant-notes {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.plant-card .link-button {
+  justify-self: start;
+  font-size: 12px;
+}
+
+.plot-advice {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.plot-advice li + li {
+  margin-top: 4px;
+}
+
+.plot-nitrogen {
+  margin: 0;
+  font-size: 13px;
+}
+
+.soil-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.trend-chart {
+  margin: 0;
+  padding: 8px 10px 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.trend-chart figcaption {
+  font-size: 13px;
+}
+
+.trend-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.trend-good {
+  fill: rgba(52, 199, 89, 0.12);
+}
+
+.trend-axis {
+  stroke: var(--border);
+}
+
+.trend-tick {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.trend-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.trend-dot {
+  fill: var(--accent);
+  stroke: var(--panel, #1c130d);
+  stroke-width: 2;
+}
+
+.trend-work {
+  stroke-width: 2;
+  stroke-dasharray: 3 3;
+}
+
+.trend-work.limed,
+.trend-mark.limed {
+  stroke: #d9d2c5;
+  background: #d9d2c5;
+}
+
+.trend-work.fertilized,
+.trend-mark.fertilized {
+  stroke: #6fb7ff;
+  background: #6fb7ff;
+}
+
+.trend-mark {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin: 0 3px 2px 6px;
+  vertical-align: middle;
+}
+
+.browse-summary {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.browse-summary.browse-light,
+.browse-tag.browse-light {
+  background: rgba(52, 199, 89, 0.16);
+}
+
+.browse-summary.browse-moderate,
+.browse-tag.browse-moderate {
+  background: rgba(255, 204, 0, 0.18);
+}
+
+.browse-summary.browse-heavy,
+.browse-tag.browse-heavy {
+  background: rgba(255, 69, 58, 0.2);
+}
+
+.browse-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.cage {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.cage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.cage-head .confirm-delete,
+.cage-head > .danger {
+  margin-left: auto;
+}
+
+.cage-head .confirm-delete {
+  flex: initial;
+}
+
+.cage-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 13px;
+}
+
+.cage-form label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cage-form input[type='number'] {
+  width: 64px;
+}
+
+.cage-form input[type='date'],
+.cage-form input[type='text'] {
+  width: auto;
+  flex: 1 1 140px;
+}
+
+.plot-planner-link {
+  width: 100%;
+  margin: 4px 0 10px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.plant-none {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Soil Tests and Food Plots in a narrow window: the list on top, the details under it. */
+.soil-window-main {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .soil-window-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .soil-window-list {
+    max-height: 30vh;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+/* Edit shape: corners picked for a stretch to line up. */
+
+.edit-corner.edit-picked {
+  width: 18px;
+  height: 18px;
+  background: #6fb7ff;
+  border-color: #fff;
+}
+
+.edit-handle.edit-hidden {
+  display: none;
+}

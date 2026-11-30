@@ -2,7 +2,7 @@ import { COMBINE_DISTANCES_FT, DEFAULT_COMBINE_FT } from '@/lib/combineTrails';
 import { acresOf, formatAcres, pointsToPolygon } from '@/lib/geo';
 import { formatDistance, lineLengthM } from '@/lib/trails';
 import type { Position } from 'geojson';
-import { useState } from 'react';
+import { useState, Fragment } from 'react';
 
 interface DrawBarProps {
   kind: 'draw' | 'place';
@@ -113,7 +113,7 @@ export function EditBar(props: {
   title: string;
   rings: Position[][];
   // Trails near the shape, to make its edge follow (the trail becomes the border).
-  trails?: { id: string; name: string }[];
+  trails?: { id: string; name: string; group?: string }[];
   onFollowTrail?(id: string | 'all'): void;
   canUndo: boolean;
   onUndo(): void;
@@ -124,25 +124,38 @@ export function EditBar(props: {
   return (
     <div className="draw-bar">
       <span>
-        Editing <strong>{props.title}</strong>: drag corners, click + to add one, right-click a corner to remove it. · {size}
+        Editing <strong>{props.title}</strong>: drag corners, click + to add one, right-click a corner to remove it. To line part of it up with a neighbor, click two corners, then the neighbor. · {size}
       </span>
       {props.trails && props.trails.length > 0 && props.onFollowTrail && (
         <select
           className="follow-trail"
           value=""
           onChange={(e) => e.target.value && props.onFollowTrail!(e.target.value)}
-          aria-label="Make the edge follow a property line or trail"
-          title="Where this edge runs close to the line, it moves onto it"
+          aria-label="Line this edge up with a neighbor, the property line or a trail"
+          title="Line this edge up with a neighboring area or section, the property line, or a trail"
         >
-          <option value="">Follow a line…</option>
-          {props.trails.filter((t) => !['property', 'fit', 'shapes'].includes(t.id) && !t.id.startsWith('area:') && !t.id.startsWith('section:')).length > 1 && (
-            <option value="all">All trails nearby</option>
-          )}
-          {props.trails.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
+          <option value="">Line up with…</option>
+          {[...new Set(props.trails.map((t) => t.group ?? ''))].map((group) => {
+            const items = props.trails!.filter((t) => (t.group ?? '') === group);
+            const trailsHere = items.filter((t) => !['property', 'fit', 'shapes'].includes(t.id));
+            const options = (
+              <>
+                {items.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+                {trailsHere.length > 1 && trailsHere.length === items.length && <option value="all">All trails nearby</option>}
+              </>
+            );
+            return group ? (
+              <optgroup key={group} label={group}>
+                {options}
+              </optgroup>
+            ) : (
+              <Fragment key="none">{options}</Fragment>
+            );
+          })}
         </select>
       )}
       <button onClick={props.onUndo} disabled={!props.canUndo} title="Ctrl+Z">

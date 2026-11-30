@@ -341,3 +341,134 @@ export function removeSpikes(ring: Position[]): Position[] {
   }
   return pts;
 }
+
+// ---------- Match part of the edge ----------
+// In Edit shape, pick two corners: the stretch of the shape's edge between them
+// (the side facing the neighbor) is swapped for the neighbor's own edge between
+// the same two spots, corner for corner, so the two shapes share that edge
+// exactly. Unlike blending there's no distance limit, only that the neighbor
+// is within MATCH_REACH_M.
+
+export const MATCH_REACH_M = 250;
+
+interface Local {
+  x(p: Position): number;
+  y(p: Position): number;
+}
+
+function localOf(p0: Position): Local {
+  const kx = 111_320 * Math.cos((p0[1] * Math.PI) / 180);
+  return { x: (p) => p[0] * kx, y: (p) => p[1] * 110_540 };
+}
+
+// Nearest spot on segment a-b to p, as t (0-1) and the distance in meters.
+function onSegment(L: Local, p: Position, a: Position, b: Position): { t: number; d: number } {
+  const ax = L.x(a), ay = L.y(a);
+  const dx = L.x(b) - ax, dy = L.y(b) - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((L.x(p) - ax) * dx + (L.y(p) - ay) * dy) / len2));
+  return { t, d: Math.hypot(L.x(p) - (ax + t * dx), L.y(p) - (ay + t * dy)) };
+}
+
+// Distance from p to a polyline, meters.
+function toLine(L: Local, p: Position, line: Position[]): number {
+  let best = Infinity;
+  for (let k = 0; k < line.length - 1; k++) best = Math.min(best, onSegment(L, p, line[k], line[k + 1]).d);
+  return best;
+}
+
+// Where p lands on a closed ring: the segment, how far along it, and the spot.
+function projectOnRing(L: Local, p: Position, ring: Position[]): { seg: number; t: number; at: Position; d: number } {
+  let best = { seg: 0, t: 0, at: ring[0], d: Infinity };
+  for (let k = 0; k < ring.length - 1; k++) {
+    const { t, d } = onSegment(L, p, ring[k], ring[k + 1]);
+    if (d < best.d) best = { seg: k, t, at: [ring[k][0] + t * (ring[k + 1][0] - ring[k][0]), ring[k][1] + t * (ring[k + 1][1] - ring[k][1])], d };
+  }
+  return best;
+}
+
+// The ring's corners from spot a to spot b (projections), going forward or back.
+function ringPath(ring: Position[], a: { seg: number; t: number }, b: { seg: number; t: number }, forward: boolean): Position[] {
+  const corners = ring.slice(0, -1);
+  const n = corners.length;
+  const out: Position[] = [];
+  if (forward) {
+    // After a's segment start, up to and including b's segment start.
+    if (a.seg === b.seg && b.t >= a.t) return out;
+    for (let k = (a.seg + 1) % n, guard = 0; guard <= n; k = (k + 1) % n, guard++) {
+      out.push(corners[k]);
+      if (k === b.seg) break;
+    }
+  } else {
+    // a's segment start, back round to just after b's segment start.
+    if (a.seg === b.seg && b.t <= a.t) return out;
+    const stop = (b.seg + 1) % n;
+    for (let k = a.seg, guard = 0; guard < n; k = (k - 1 + n) % n, guard++) {
+      out.push(corners[k]);
+      if (k === stop) break;
+    }
+  }
+  return out;
+}
+
+// The shape's open ring with the stretch from corner i to corner j (the side
+// nearest a target) matched to the nearest target ring. Targets are closed
+// rings. Returns null when no target is within reach.
+// `open` marks targets that are lines (trails), not closed rings.
+export function matchStretch(ring: Position[], i: number, j: number, targets: Position[][], open: boolean[] = []): { ring: Position[]; target: number } | null {
+  const n = ring.length;
+  if (n < 3 || i === j || targets.length === 0) return null;
+  const L = localOf(ring[i]);
+  const arc = (from: number, to: number) => {
+    const idx: number[] = [];
+    for (let k = from; ; k = (k + 1) % n) {
+      idx.push(k);
+      if (k === to) break;
+    }
+    return idx;
+  };
+  // Which way round the shape, and which target: the stretch that runs closest to a target.
+  let best: { idx: number[]; target: number; score: number } | null = null;
+  for (const idx of [arc(i, j), arc(j, i)]) {
+    const pts = idx.map((k) => ring[k]);
+    // Midpoints too, so a stretch with few corners is judged along its length.
+    const probes = [...pts, ...pts.slice(0, -1).map((p, k) => [(p[0] + pts[k + 1][0]) / 2, (p[1] + pts[k + 1][1]) / 2] as Position)];
+    targets.forEach((t, ti) => {
+      const score = probes.reduce((s, p) => s + toLine(L, p, t), 0) / probes.length;
+      if (!best || score < best.score) best = { idx, target: ti, score };
+    });
+  }
+  if (!best) return null;
+  const chosen = best as { idx: number[]; target: number; score: number };
+  const target = targets[chosen.target];
+  const start = ring[chosen.idx[0]];
+  const end = ring[chosen.idx[chosen.idx.length - 1]];
+  const a = projectOnRing(L, start, target);
+  const b = projectOnRing(L, end, target);
+  if (a.d > MATCH_REACH_M || b.d > MATCH_REACH_M) return null;
+
+  // The neighbor's edge between the two spots: the way round that runs along the stretch.
+  const stretch = chosen.idx.map((k) => ring[k]);
+  // A line has one way between the spots; a ring has two.
+  const ways = open[chosen.target]
+    ? [a.seg < b.seg || (a.seg === b.seg && a.t <= b.t) ? target.slice(a.seg + 1, b.seg + 1) : target.slice(b.seg + 1, a.seg + 1).reverse()]
+    : [ringPath(target, a, b, true), ringPath(target, a, b, false)];
+  const costOf = (path: Position[]) => {
+    const line = [a.at, ...path, b.at];
+    const probes = [...line, ...line.slice(0, -1).map((p, k) => [(p[0] + line[k + 1][0]) / 2, (p[1] + line[k + 1][1]) / 2] as Position)];
+    return probes.reduce((s, p) => s + toLine(L, p, stretch), 0) / probes.length;
+  };
+  const path = ways.length === 1 || costOf(ways[0]) <= costOf(ways[1]) ? ways[0] : ways[1];
+
+  // The new ring: the matched edge, then the rest of the shape back round to it.
+  const inArc = new Set(chosen.idx);
+  const rest: Position[] = [];
+  for (let k = (chosen.idx[chosen.idx.length - 1] + 1) % n; !inArc.has(k); k = (k + 1) % n) rest.push(ring[k]);
+  const next = [a.at, ...path, b.at, ...rest];
+  const cleaned = next.filter((p, k) => {
+    const q = next[(k + 1) % next.length];
+    return Math.hypot(L.x(p) - L.x(q), L.y(p) - L.y(q)) > 0.05;
+  });
+  if (cleaned.length < 3) return null;
+  return { ring: removeSpikes(cleaned), target: chosen.target };
+}

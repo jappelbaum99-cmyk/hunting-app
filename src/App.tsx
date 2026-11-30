@@ -26,6 +26,8 @@ import { ComingUpList, comingUpRows } from '@/components/SchedulesPanel';
 import { HuntLogPanel } from '@/components/HuntLogPanel';
 import { huntSeason, isLive } from '@/lib/huntStats';
 import { LandManagementPanel } from '@/components/LandManagementPanel';
+import { FoodPlotWindow } from '@/components/FoodPlotWindow';
+import { suggestCrops } from '@/lib/foodPlots';
 import { SummaryPanel } from '@/components/SummaryPanel';
 import { CameraPhotosInfo } from '@/components/CameraPhotosInfo';
 import { CameraPlaceField } from '@/components/CameraPlaceField';
@@ -56,7 +58,7 @@ import { huntPosition, kindInfo, MAX_YARDS, reportWeather } from '@/lib/reports'
 import { newPlan, placeOfPlan, plansFor, type PlanPlace } from '@/lib/plans';
 import { compassPointOf, rateStands, sitsFor, sortRated, type StandRating } from '@/lib/standRating';
 import { rateThroughSit, type SitSummary } from '@/lib/sitRating';
-import { BLEND_DISTANCE_M, BLEND_MIN_LENGTH_M, followNearbyLines, followTrail, removeSpikes, ringsOf as ringsOfShapes, TRAIL_FOLLOW_DISTANCE_M } from '@/lib/snap';
+import { BLEND_DISTANCE_M, BLEND_MIN_LENGTH_M, followNearbyLines, followTrail, MATCH_REACH_M, matchStretch, removeSpikes, ringsOf as ringsOfShapes, TRAIL_FOLLOW_DISTANCE_M } from '@/lib/snap';
 import { fitInside, sticksOut } from '@/lib/fitInside';
 import { areaTypeInfo, areaTypeList, categoryStyle, propertyColor } from '@/lib/styles';
 import { hourAt, weatherAt, weatherFor } from '@/lib/weather';
@@ -152,6 +154,10 @@ function forecastLocation(property: Property | null, properties: Property[], mar
   return DEFAULT_CENTER;
 }
 
+// Edit shape › the "Line up with…" menu's groups.
+const OUTLINE_GROUP = 'The whole outline';
+const TRAIL_GROUP = 'Follow a trail';
+
 export function App() {
   const hub = useHubData();
   const update = useUpdateCheck();
@@ -163,6 +169,8 @@ export function App() {
   const [layers, setLayers] = useState<MapLayersState>(DEFAULT_LAYERS);
   // The Soil Tests window is open, showing this test first (or its own pick).
   const [soilWindow, setSoilWindow] = useState<{ initial: SoilWindowPick | null } | null>(null);
+  // Land Management › Food Plots, opened on a plot (or the first).
+  const [foodPlotWindow, setFoodPlotWindow] = useState<{ initialId: string | null } | null>(null);
   // The poster editor is open, framed on what the map showed when it opened.
   const [posterBounds, setPosterBounds] = useState<[number, number, number, number] | null>(null);
   // The editor saves its layout as it goes; this keeps the rest of the settings current.
@@ -184,6 +192,9 @@ export function App() {
   const [draftPoints, setDraftPoints] = useState<Position[]>([]);
   // While reshaping: the corners as they are now, and earlier versions for Undo.
   const [editRings, setEditRings] = useState<Position[][] | null>(null);
+  // Edit shape › Match part of the edge: picking the stretch's first and last corners.
+  // Corners picked on the map: one, then two; then a click on a neighbor lines the stretch up with it.
+  const [stretch, setStretch] = useState<{ ring: number; picks: number[] } | null>(null);
   const [editHistory, setEditHistory] = useState<Position[][][]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -288,6 +299,7 @@ export function App() {
     setDraftPoints([]);
     setEditRings(rings);
     setEditHistory([]);
+    setStretch(null);
     setMode({ kind: 'edit', target, id });
   };
 
@@ -374,8 +386,65 @@ export function App() {
     ];
   })();
 
+  // Line up a stretch, all on the map: click a corner, click another, then click
+  // the neighbor (an area, section, property line or trail). The stretch between
+  // the two corners (the side facing the neighbor) is swapped for its edge.
+  const pickCorner = (ring: number, index: number) => {
+    if (!editRings) return;
+    const picks = stretch && stretch.ring === ring ? stretch.picks : [];
+    if (picks.length === 1 && picks[0] === index) {
+      setStretch(null);
+      setNotice(null);
+      return;
+    }
+    if (picks.length !== 1) {
+      setStretch({ ring, picks: [index] });
+      setNotice('Click another corner: the stretch between the two will be lined up.');
+      return;
+    }
+    setStretch({ ring, picks: [picks[0], index] });
+    setNotice('Now click the area, section, property line or trail to line this stretch up with. Click a corner to start over.');
+  };
+  const clickShapesWhileEditing = (hits: { kind: 'area' | 'section' | 'property' | 'trail'; id: string }[]) => {
+    if (mode.kind !== 'edit' || mode.target === 'trail' || !editRings || !stretch) return;
+    if (stretch.picks.length < 2) {
+      setStretch(null);
+      setNotice(null);
+      return;
+    }
+    const own = (h: { kind: string; id: string }) => h.kind === mode.target && h.id === mode.id;
+    // An area wins over the section it sits in; then a trail, then the property line.
+    const order = ['area', 'section', 'trail', 'property'] as const;
+    const hit = order.map((k) => hits.find((h) => h.kind === k && !own(h))).find(Boolean);
+    if (!hit) {
+      setNotice('Click right on a neighboring area, section, property line or trail (or a corner to start over).');
+      return;
+    }
+    const found =
+      hit.kind === 'area'
+        ? hub.areas.find((a) => a.id === hit.id)
+        : hit.kind === 'section'
+          ? hub.sections.find((x) => x.id === hit.id)
+          : hit.kind === 'property'
+            ? hub.properties.find((p) => p.id === hit.id)
+            : null;
+    const trail = hit.kind === 'trail' ? hub.trails.find((t) => t.id === hit.id) : null;
+    const targets = found ? ringsOfShapes(['boundary' in found ? found.boundary : found.geometry]) : trail ? trailParts(trail) : [];
+    const name = found ? (hit.kind === 'property' ? `the property line of ${found.name}` : found.name) : (trail?.name ?? 'the trail');
+    const result = matchStretch(editRings[stretch.ring], stretch.picks[0], stretch.picks[1], targets, targets.map(() => hit.kind === 'trail'));
+    setStretch(null);
+    if (!result) {
+      setNotice(`That stretch is more than ${MATCH_REACH_M} m from ${name}. Drag a corner closer, then try again.`);
+      return;
+    }
+    setEditHistory((h) => [...h, editRings]);
+    setEditRings(editRings.map((r, n) => (n === stretch.ring ? result.ring : r)));
+    setNotice(`That stretch now lines up with ${name}. Undo puts it back; Done saves it.`);
+  };
+
   const followTrailEdge = (id: string | 'all') => {
     if (!editRings) return;
+    setStretch(null);
     // Blend into a neighboring area or section (or all of them): edges running
     // close to theirs move onto them, so the two share one edge.
     if (id === 'shapes' || id.startsWith('area:') || id.startsWith('section:')) {
@@ -1401,7 +1470,10 @@ export function App() {
       // Lining up an image takes real work, so only its Cancel button ends it.
       if (mode.kind === 'align') return;
       if (event.key === 'Escape') {
-        if (mode.kind === 'trailPick') backToLineEdit();
+        if (mode.kind === 'edit' && stretch) {
+          setStretch(null);
+          setNotice(null);
+        } else if (mode.kind === 'trailPick') backToLineEdit();
         else if (mode.kind !== 'browse') cancelMode();
         else setSelection(null);
       } else if (mode.kind === 'trailPick' && event.key === 'Enter') {
@@ -1421,7 +1493,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, cancelMode, finishDrawing, finishEdit, undoEdit, undoLineEdit, backToLineEdit, confirmJoin]);
+  }, [mode, cancelMode, finishDrawing, finishEdit, undoEdit, undoLineEdit, backToLineEdit, confirmJoin, stretch]);
 
   useEffect(() => {
     if (cameraPinName !== null && mode.kind === 'browse') setCameraPinName(null);
@@ -1649,6 +1721,13 @@ export function App() {
   const soilRuns = sampleRuns(hub.markers, hub.areas);
   const soilWaiting = soilRuns.filter((r) => !r.test).length;
   const soilDone = hub.areas.reduce((n, a) => n + (a.soilTests ?? []).filter((t) => !t.deletedAt).length, 0);
+  // Food plots, for the Food Plots window, and what's in its planting window now.
+  const foodPlots = hub.areas.filter((a) => isPlotType(a.type, areaTypeInfo(a.type, hub.settings).label));
+  const plantNow = landOpen ? foodPlots.filter((p) => suggestCrops(p, p.sun ?? null).some((s) => s.timing === 'now' && s.score < 35)).length : 0;
+  const foodPlotTeaser =
+    foodPlots.length === 0
+      ? 'What to plant, rotation, soil trends, browse cages'
+      : `${foodPlots.length} plot${foodPlots.length === 1 ? '' : 's'}${plantNow ? ` · ${plantNow} with something to plant now` : ' · what to plant and when'}`;
   const soilTeaser =
     soilWaiting + soilDone === 0 ? 'Start one on the phone, or add results' : [soilWaiting ? `${soilWaiting} waiting for results` : null, soilDone ? `${soilDone} with results` : null].filter(Boolean).join(' · ');
 
@@ -2096,6 +2175,8 @@ export function App() {
             />
           ) : landOpen ? (
             <LandManagementPanel
+              foodPlotTeaser={foodPlotTeaser}
+              onOpenFoodPlots={() => setFoodPlotWindow({ initialId: null })}
               soilTeaser={soilTeaser}
               onOpenSoilTests={() => setSoilWindow({ initial: null })}
               plansTeaser={plansTeaser}
@@ -2184,7 +2265,9 @@ export function App() {
           trails={hub.trails.filter((t) => t.id !== editing?.id)}
           fieldTracks={hub.fieldTracks.filter((t) => t.status === 'new')}
           draftLine={testing?.step === 'route' || (mode.kind === 'draw' && mode.target === 'trail')}
-          editShape={editRings && mode.kind === 'edit' ? { rings: editRings, closed: mode.target !== 'trail', color: editColor } : null}
+          editShape={editRings && mode.kind === 'edit' ? { rings: editRings, closed: mode.target !== 'trail', color: editColor, picked: stretch ? { ring: stretch.ring, indexes: stretch.picks } : null } : null}
+          onPickCorner={pickCorner}
+          onEditClickShapes={clickShapesWhileEditing}
           onEditBegin={() => editRings && setEditHistory((h) => [...h, editRings])}
           onEditRings={setEditRings}
           onEditClickTrails={clickTrailWhileEditing}
@@ -2245,6 +2328,20 @@ export function App() {
           />
         )}
         <LayerPanel layers={layers} onChange={setLayers} settings={hub.settings} onChangeSettings={hub.saveSettings} />
+        {foodPlotWindow && (
+          <FoodPlotWindow
+            plots={foodPlots}
+            initialId={foodPlotWindow.initialId}
+            onSaveArea={hub.saveArea}
+            onAddTask={(text) => addWorkCard(text, null)}
+            onShowOnMap={(area) => {
+              setFoodPlotWindow(null);
+              setSelection({ kind: 'area', id: area.id });
+              mapRef.current?.fitTo(area.geometry, 0);
+            }}
+            onClose={() => setFoodPlotWindow(null)}
+          />
+        )}
         {soilWindow && (
           <SoilTestWindow
             areas={hub.areas}
@@ -2339,10 +2436,10 @@ export function App() {
             title={editTitle}
             rings={editRings}
             trails={[
-              ...(mode.target === 'property' ? [] : [{ id: 'fit', name: 'Fit to property line' }, { id: 'property', name: 'Blend to property line' }]),
-              ...(nearShapes.length > 1 ? [{ id: 'shapes', name: 'Blend to all shapes next to it' }] : []),
-              ...nearShapes.map((x) => ({ id: x.id, name: `Blend to ${x.name}` })),
-              ...nearTrails,
+              // The whole outline at once.
+              ...(mode.target === 'property' ? [] : [{ id: 'fit', name: 'Fit inside the property line', group: OUTLINE_GROUP }, { id: 'property', name: 'Blend to the property line', group: OUTLINE_GROUP }]),
+              ...(nearShapes.length > 0 ? [{ id: 'shapes', name: nearShapes.length > 1 ? 'Blend to every shape next to it' : `Blend to ${nearShapes[0].name}`, group: OUTLINE_GROUP }] : []),
+              ...nearTrails.map((t) => ({ ...t, group: TRAIL_GROUP })),
             ]}
             onFollowTrail={followTrailEdge}
             canUndo={editHistory.length > 0}
@@ -2589,6 +2686,7 @@ export function App() {
           soilSamples={hub.markers.filter((m) => m.type === 'soil_sample' && (m.sampleOf === record.id || (!m.sampleOf && booleanIntersects({ type: 'Point', coordinates: [m.lng, m.lat] }, record.geometry))))}
           onAddTask={(text) => addWorkCard(text, record.propertyId)}
           onOpenSoilTests={(testId) => setSoilWindow({ initial: testId ? { kind: 'test', areaId: record.id, testId } : null })}
+          onOpenFoodPlot={() => setFoodPlotWindow({ initialId: record.id })}
           plans={plansFor(hub.plans, { kind: 'area', id: record.id })}
           onAddPlan={(kind) => addPlan({ kind: 'area', id: record.id }, kind)}
           onOpenPlan={(id) => setOpenPlan({ place: { kind: 'area', id: record.id }, planId: id })}

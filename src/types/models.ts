@@ -250,6 +250,34 @@ export interface MapArea extends Syncable {
   log?: PlotEntry[];
   schedules?: WorkSchedule[];
   soilTests?: SoilTest[];
+  // Food plots: how much sun it gets (for what to plant), and its browse cages.
+  sun?: 'full' | 'partial' | 'shade' | null;
+  cages?: BrowseCage[];
+}
+
+// A browse (exclusion) cage in a food plot: it keeps deer off a small patch, and
+// the growth inside and outside is measured now and then (see src/lib/foodPlots.ts).
+export interface BrowseCage {
+  id: string;
+  // Optional, e.g. "North end".
+  name: string | null;
+  // yyyy-mm-dd it was put up.
+  setOn: string;
+  checks: CageCheck[];
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export interface CageCheck {
+  id: string;
+  date: string;
+  // Average height of the forage inside the cage and out in the plot, inches.
+  insideIn: number;
+  outsideIn: number;
+  notes: string | null;
+  createdAt: string;
+  deletedAt: string | null;
 }
 
 // A food plot's soil test results, typed in from the lab's report (see src/lib/soil.ts).

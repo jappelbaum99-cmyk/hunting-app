@@ -1,6 +1,8 @@
 import { Icon } from './Icon';
 
 interface LandManagementPanelProps {
+  foodPlotTeaser: string;
+  onOpenFoodPlots(): void;
   soilTeaser: string;
   onOpenSoilTests(): void;
   plansTeaser: string;
@@ -22,6 +24,19 @@ export function LandManagementPanel(props: LandManagementPanelProps) {
 
       <section className="sidebar-section">
         <p className="hint">Tools for taking care of the ground: fields, food plots and the work they need.</p>
+
+        <button className="forecast-card summary-card" onClick={props.onOpenFoodPlots}>
+          <span className="forecast-card-icon" aria-hidden>
+            <Icon name="wheat" size={20} />
+          </span>
+          <span className="forecast-card-text">
+            <span className="row-title">Food Plots</span>
+            <span className="row-detail">{props.foodPlotTeaser}</span>
+          </span>
+          <span className="chevron" aria-hidden>
+            ›
+          </span>
+        </button>
 
         <button className="forecast-card summary-card" onClick={props.onOpenSoilTests}>
           <span className="forecast-card-icon" aria-hidden>

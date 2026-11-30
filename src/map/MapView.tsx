@@ -128,7 +128,11 @@ interface MapViewProps {
   // Drawing a line (trail) rather than a closed shape.
   draftLine: boolean;
   // A shape being reshaped: its rings (corners, not repeating the first), or null.
-  editShape: { rings: Position[][]; closed: boolean; color: string } | null;
+  // `picked`: corners clicked to pick a stretch of the edge (one, then two).
+  editShape: { rings: Position[][]; closed: boolean; color: string; picked?: { ring: number; indexes: number[] } | null } | null;
+  // A corner clicked (not dragged), and what's under a click on the map while editing.
+  onPickCorner?(ring: number, index: number): void;
+  onEditClickShapes?(hits: { kind: 'area' | 'section' | 'property' | 'trail'; id: string }[]): void;
   // A drag, add or remove is starting (so it can be undone), then the new corners.
   onEditBegin(): void;
   onEditRings(rings: Position[][]): void;
@@ -956,7 +960,16 @@ export function MapView(props: MapViewProps) {
           [event.point.x - 6, event.point.y - 6],
           [event.point.x + 6, event.point.y + 6],
         ];
-        latest.current.onEditClickTrails(map.queryRenderedFeatures(box, { layers: ['trail-casing'] }).map((f) => f.properties.id as string));
+        const trailHits = map.queryRenderedFeatures(box, { layers: ['trail-casing'] });
+        latest.current.onEditClickTrails(trailHits.map((f) => f.properties.id as string));
+        // Areas and sections under the click, the property line near it, and trails.
+        const shapeHits = map.queryRenderedFeatures(event.point, { layers: ['area-fill', 'section-fill'] });
+        const lineHits = map.queryRenderedFeatures(box, { layers: ['property-line'] });
+        latest.current.onEditClickShapes?.([
+          ...shapeHits.map((f) => ({ kind: f.layer.id === 'area-fill' ? ('area' as const) : ('section' as const), id: f.properties.id as string })),
+          ...trailHits.map((f) => ({ kind: 'trail' as const, id: f.properties.id as string })),
+          ...lineHits.map((f) => ({ kind: 'property' as const, id: f.properties.id as string })),
+        ]);
         return;
       }
       if (mode !== 'browse') {
@@ -1549,7 +1562,17 @@ export function MapView(props: MapViewProps) {
       (item, existing) => {
         const el = existing ?? document.createElement('div');
         el.classList.add('edit-handle', `edit-${item.kind}`);
-        el.title = item.kind === 'corner' ? 'Drag to move · right-click to remove' : 'Click to add a corner here';
+        const picks = editShape.picked;
+        const picked = item.kind === 'corner' && picks?.ring === item.ring && picks.indexes.includes(item.index);
+        el.classList.toggle('edit-picked', picked);
+        // With a stretch being picked, the + handles step aside.
+        el.classList.toggle('edit-hidden', !!picks && item.kind === 'add');
+        el.title =
+          item.kind === 'add'
+            ? 'Click to add a corner here'
+            : editShape.closed
+              ? 'Drag to move · click, then click another corner, to line that stretch up with a neighbor · right-click to remove'
+              : 'Drag to move · right-click to remove';
         return el;
       },
       { anchor: 'center' },
@@ -1562,7 +1585,12 @@ export function MapView(props: MapViewProps) {
         const withRing = (ring: Position[]) => current().map((x, n) => (n === ringIndex ? ring : x));
         if (kind === 'v') {
           marker.setDraggable(true);
-          marker.on('dragstart', () => latest.current.onEditBegin());
+          // A click right after a drag is the drag ending, not a pick.
+          let dragged = false;
+          marker.on('dragstart', () => {
+            dragged = true;
+            latest.current.onEditBegin();
+          });
           marker.on('drag', () => {
             const { lng, lat } = marker.getLngLat();
             const snap = findSnap(map.project([lng, lat]), latest.current.snapRings, latest.current.snapPx, (p) => map.project(p));
@@ -1573,6 +1601,15 @@ export function MapView(props: MapViewProps) {
               ? withRing(current()[ringIndex].map((p, n) => (n === index ? at : p)))
               : current().map((ring) => ring.map((p) => (p[0] === was[0] && p[1] === was[1] ? at : p)));
             latest.current.onEditRings(moved);
+          });
+          // A click (not a drag) picks this corner for a stretch to line up.
+          el.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (dragged) {
+              dragged = false;
+              return;
+            }
+            if (latest.current.editShape?.closed) latest.current.onPickCorner?.(ringIndex, index);
           });
           el.addEventListener('contextmenu', (event) => {
             event.preventDefault();

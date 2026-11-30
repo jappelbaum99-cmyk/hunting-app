@@ -1,0 +1,433 @@
+import { useState } from 'react';
+
+import { ConfirmDelete } from '@/components/ConfirmDelete';
+import { Icon } from '@/components/Icon';
+import { acresOf, formatAcres } from '@/lib/geo';
+import {
+  BROWSE_ADVICE,
+  browseLevel,
+  browseShare,
+  cageChecks,
+  latestTest,
+  liveCages,
+  nitrogenAfterCredit,
+  rotationOf,
+  soilTrend,
+  soilWork,
+  suggestCrops,
+  SUN_LABELS,
+  TREND_LABELS,
+  type Suggestion,
+  type Sun,
+  type TrendKey,
+} from '@/lib/foodPlots';
+import { formatPlotDate, todayDate } from '@/lib/plotLog';
+import type { BrowseCage, CageCheck, MapArea } from '@/types/models';
+
+interface Props {
+  plots: MapArea[];
+  initialId: string | null;
+  onSaveArea(area: MapArea): void;
+  onAddTask(text: string): void;
+  onShowOnMap(area: MapArea): void;
+  onClose(): void;
+}
+
+// Land Management › Food Plots: for each plot, what to plant and when, what
+// should follow what was planted, its soil over time, and its browse cages.
+export function FoodPlotWindow(props: Props) {
+  const plots = [...props.plots].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const [pickId, setPickId] = useState<string | null>(props.initialId ?? plots[0]?.id ?? null);
+  const plot = plots.find((p) => p.id === pickId) ?? null;
+
+  return (
+    <div className="soil-window-backdrop" role="dialog" aria-label="Food plots">
+      <div className="soil-window">
+        <header className="soil-window-head">
+          <h2>Food Plots</h2>
+          <button className="icon" onClick={props.onClose} title="Close" aria-label="Close">
+            <Icon name="close" size={16} />
+          </button>
+        </header>
+        <div className="soil-window-body">
+          <nav className="soil-window-list">
+            <div className="soil-list-head">Plots</div>
+            {plots.length === 0 && <p className="hint">No food plots yet. Draw an area and make its type Food plot.</p>}
+            {plots.map((p) => {
+              const test = latestTest(p);
+              return (
+                <button key={p.id} className={`soil-list-row${p.id === pickId ? ' active' : ''}`} onClick={() => setPickId(p.id)}>
+                  <span className="row-title">{p.name || 'Food plot'}</span>
+                  <span className="row-detail">
+                    {formatAcres(acresOf(p.geometry))}
+                    {p.planted ? ` · ${p.planted}` : ''}
+                  </span>
+                  {test?.ph != null && <span className="soil-badge">pH {test.ph}</span>}
+                </button>
+              );
+            })}
+          </nav>
+          <section className="soil-window-main plot-main">
+            {plot ? <PlotDetail key={plot.id} plot={plot} {...props} /> : <p className="empty">Pick a food plot on the left.</p>}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlotDetail({ plot, onSaveArea, onAddTask, onShowOnMap }: { plot: MapArea } & Props) {
+  const acres = acresOf(plot.geometry);
+  const test = latestTest(plot);
+  return (
+    <div className="plot-detail">
+      <div className="plot-detail-head">
+        <div>
+          <h3>{plot.name || 'Food plot'}</h3>
+          <span className="muted">
+            {formatAcres(acres)}
+            {plot.planted ? ` · ${plot.planted}${plot.plantedOn ? ` since ${formatPlotDate(plot.plantedOn)}` : ''}` : ' · nothing planted logged'}
+            {test ? ` · soil tested ${formatPlotDate(test.date)}` : ' · no soil test'}
+          </span>
+        </div>
+        <button onClick={() => onShowOnMap(plot)}>Show on map</button>
+      </div>
+      <label className="plot-sun">
+        <span>Sun</span>
+        <select value={plot.sun ?? ''} onChange={(e) => onSaveArea({ ...plot, sun: (e.target.value || null) as Sun | null })}>
+          <option value="">Not set</option>
+          {(Object.keys(SUN_LABELS) as Sun[]).map((s) => (
+            <option key={s} value={s}>
+              {SUN_LABELS[s]}
+            </option>
+          ))}
+        </select>
+        <span className="hint">How many hours of direct sun the plot gets; timber edges shade small plots.</span>
+      </label>
+
+      <WhatToPlant plot={plot} onAddTask={onAddTask} />
+      <RotationCard plot={plot} />
+      <SoilTrends plot={plot} />
+      <Cages plot={plot} onSaveArea={onSaveArea} />
+    </div>
+  );
+}
+
+function WhatToPlant({ plot, onAddTask }: { plot: MapArea; onAddTask(text: string): void }) {
+  const all = suggestCrops(plot, plot.sun ?? null);
+  const [added, setAdded] = useState<string[]>([]);
+  const group = (timing: Suggestion['timing'], title: string, hint: string) => {
+    const list = all.filter((s) => s.timing === timing).slice(0, 4);
+    if (!list.length) return null;
+    return (
+      <div className="plant-group">
+        <h4>
+          {title} <span className="muted">{hint}</span>
+        </h4>
+        <div className="plant-cards">
+          {list.map((s) => {
+            const poor = s.score >= (timing === 'now' ? 35 : timing === 'soon' ? 55 : 95);
+            const task = `Plant ${s.crop.name.toLowerCase()} in ${plot.name || 'the food plot'} (${s.window}): about ${s.seedLbs} lb of seed${s.nitrogen ? `, ${s.nitrogen} lb N/acre` : ''}`;
+            return (
+              <div key={s.crop.id} className={`plant-card${poor ? ' poor' : ''}`}>
+                <div className="plant-card-head">
+                  <strong>{s.crop.name}</strong>
+                  <span className="muted">{s.window}</span>
+                </div>
+                <p className="plant-why">{s.crop.why}</p>
+                <p className="plant-amount">
+                  About <strong>{s.seedLbs} lb</strong> of seed for this plot ({s.crop.rate} lb/acre broadcast){s.nitrogen ? ` · ${s.nitrogen} lb N/acre` : ''}
+                  {timing === 'now' && s.closesIn != null ? ` · ${s.closesIn} day${s.closesIn === 1 ? '' : 's'} left` : ''}
+                  {timing !== 'now' && s.opensIn ? ` · opens in ${s.opensIn} days` : ''}
+                </p>
+                <ul className="plant-notes">
+                  {s.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+                <button
+                  className="link-button"
+                  disabled={added.includes(s.crop.id)}
+                  onClick={() => {
+                    onAddTask(task);
+                    setAdded([...added, s.crop.id]);
+                  }}
+                >
+                  {added.includes(s.crop.id) ? 'On the Action Board' : '+ Action Board'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+  return (
+    <section className="plot-card">
+      <h3>What to plant here</h3>
+      <p className="hint">
+        From the time of year, the plot&apos;s soil pH (newest soil test), sun, size and what was planted before. Missouri rules of thumb from the University of Missouri and
+        Missouri Department of Conservation food plot guides; a soil test with the crop named on it beats them. Rates are for broadcasting; drilling takes less.
+      </p>
+      {!all.some((s) => s.timing === 'now') && <p className="plant-none">Nothing is in its planting window right now.</p>}
+      {group('now', 'Plant now', 'in its window today')}
+      {group('soon', 'Coming up', 'in the next three months')}
+      {group('later', 'Later this year', '')}
+    </section>
+  );
+}
+
+function RotationCard({ plot }: { plot: MapArea }) {
+  const rotation = rotationOf(plot);
+  const n = nitrogenAfterCredit(plot);
+  return (
+    <section className="plot-card">
+      <h3>Rotation</h3>
+      {rotation.last && (
+        <p className="muted">
+          Last planted: <strong>{rotation.last.what}</strong> on {formatPlotDate(rotation.last.date)}
+        </p>
+      )}
+      <ul className="plot-advice">
+        {rotation.advice.map((a) => (
+          <li key={a}>{a}</li>
+        ))}
+      </ul>
+      {n && (
+        <p className="plot-nitrogen">
+          The soil test from {formatPlotDate(n.test.date)} asks for {n.asked} lb N/acre; less the legume credit, about <strong>{n.net} lb N/acre</strong>.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function SoilTrends({ plot }: { plot: MapArea }) {
+  const trend = soilTrend(plot);
+  const work = soilWork(plot);
+  const keys = (Object.keys(TREND_LABELS) as TrendKey[]).filter((k) => trend.filter((t) => t.values[k] != null).length >= 2);
+  return (
+    <section className="plot-card">
+      <h3>Soil over time</h3>
+      {trend.length < 2 || keys.length === 0 ? (
+        <p className="hint">
+          {trend.length === 0 ? 'No soil tests here yet.' : 'One soil test so far.'} With two or more, this charts pH, phosphorus, potassium and organic matter over the
+          years, with lime and fertilizer from the plot log marked, so you can see whether they&apos;re working. Retest every 2 to 3 years.
+        </p>
+      ) : (
+        <>
+          <div className="soil-charts">
+            {keys.map((k) => (
+              <TrendChart key={k} k={k} points={trend.filter((t) => t.values[k] != null).map((t) => ({ date: t.date, value: t.values[k]! }))} work={work} />
+            ))}
+          </div>
+          <p className="hint">
+            <span className="trend-mark limed" /> limed <span className="trend-mark fertilized" /> fertilized (from the plot log). Phosphorus and potassium in lb/acre (ppm × 2).
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+const W = 260;
+const H = 110;
+const PAD = { l: 34, r: 10, t: 10, b: 20 };
+
+function TrendChart({ k, points, work }: { k: TrendKey; points: { date: string; value: number }[]; work: { date: string; what: 'limed' | 'fertilized' }[] }) {
+  const info = TREND_LABELS[k];
+  const t = (d: string) => Date.parse(`${d}T12:00:00`);
+  const t0 = t(points[0].date);
+  const t1 = Math.max(t(points[points.length - 1].date), t0 + 1);
+  const values = points.map((p) => p.value);
+  let lo = Math.min(...values, ...(info.good ? [info.good[0]] : []));
+  let hi = Math.max(...values, ...(info.good ? [info.good[1]] : []));
+  if (hi - lo < 1e-6) {
+    lo -= 1;
+    hi += 1;
+  }
+  const span = hi - lo;
+  lo -= span * 0.1;
+  hi += span * 0.1;
+  const x = (d: string) => PAD.l + ((t(d) - t0) / (t1 - t0)) * (W - PAD.l - PAD.r);
+  const y = (v: number) => PAD.t + (1 - (v - lo) / (hi - lo)) * (H - PAD.t - PAD.b);
+  const fmt = (v: number) => (k === 'ph' || k === 'om' ? v.toFixed(1) : Math.round(v).toString());
+  const marks = work.filter((w) => t(w.date) >= t0 && t(w.date) <= t1);
+  const first = values[0];
+  const last = values[values.length - 1];
+  return (
+    <figure className="trend-chart">
+      <figcaption>
+        <strong>{info.name}</strong>{' '}
+        <span className="muted">
+          {fmt(first)} → {fmt(last)}
+          {info.unit ? ` ${info.unit}` : ''}
+        </span>
+      </figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${info.name} from ${fmt(first)} to ${fmt(last)}`}>
+        {info.good && (
+          <rect className="trend-good" x={PAD.l} width={W - PAD.l - PAD.r} y={y(Math.min(hi, info.good[1]))} height={Math.max(0, y(Math.max(lo, info.good[0])) - y(Math.min(hi, info.good[1])))}>
+            <title>Good range for most food plots: {info.good[0]} to {info.good[1]}</title>
+          </rect>
+        )}
+        <line className="trend-axis" x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} />
+        {[lo + (hi - lo) * 0.1, hi - (hi - lo) * 0.1].map((v) => (
+          <text key={v} className="trend-tick" x={PAD.l - 4} y={y(v) + 3} textAnchor="end">
+            {fmt(v)}
+          </text>
+        ))}
+        {marks.map((m, i) => (
+          <line key={i} className={`trend-work ${m.what}`} x1={x(m.date)} x2={x(m.date)} y1={PAD.t} y2={H - PAD.b}>
+            <title>
+              {m.what === 'limed' ? 'Limed' : 'Fertilized'} {formatPlotDate(m.date)}
+            </title>
+          </line>
+        ))}
+        <polyline className="trend-line" points={points.map((p) => `${x(p.date)},${y(p.value)}`).join(' ')} />
+        {points.map((p) => (
+          <circle key={p.date} className="trend-dot" cx={x(p.date)} cy={y(p.value)} r={4}>
+            <title>
+              {formatPlotDate(p.date)}: {fmt(p.value)}
+              {info.unit ? ` ${info.unit}` : ''}
+            </title>
+          </circle>
+        ))}
+        <text className="trend-tick" x={PAD.l} y={H - 5}>
+          {new Date(t0).getFullYear()}
+        </text>
+        <text className="trend-tick" x={W - PAD.r} y={H - 5} textAnchor="end">
+          {new Date(t1).getFullYear()}
+        </text>
+      </svg>
+    </figure>
+  );
+}
+
+function Cages({ plot, onSaveArea }: { plot: MapArea; onSaveArea(area: MapArea): void }) {
+  const cages = liveCages(plot);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [setOn, setSetOn] = useState(todayDate());
+  const now = () => new Date().toISOString();
+  const saveCage = (cage: BrowseCage) => onSaveArea({ ...plot, cages: [...(plot.cages ?? []).filter((c) => c.id !== cage.id), { ...cage, updatedAt: now() }] });
+
+  const latest = cages
+    .flatMap((c) => cageChecks(c).map((k) => ({ cage: c, check: k })))
+    .sort((a, b) => b.check.date.localeCompare(a.check.date))[0];
+  const share = latest ? browseShare(latest.check) : null;
+
+  return (
+    <section className="plot-card">
+      <h3>Browse cages</h3>
+      <p className="hint">
+        A small wire cage keeps deer off a patch of the plot. Now and then, measure the forage height inside the cage and out in the plot: the difference is how much deer
+        are eating. Under a quarter is light, a quarter to a half moderate, over half heavy.
+      </p>
+      {share != null && (
+        <p className={`browse-summary browse-${browseLevel(share)}`}>
+          <strong>{Math.round(share * 100)}% eaten</strong> at the last check ({formatPlotDate(latest!.check.date)}). {BROWSE_ADVICE[browseLevel(share)]}
+        </p>
+      )}
+      {cages.map((cage) => (
+        <CageRow key={cage.id} cage={cage} onSave={saveCage} />
+      ))}
+      {adding ? (
+        <div className="cage-form">
+          <input type="text" placeholder="Where in the plot (optional), e.g. North end" value={name} onChange={(e) => setName(e.target.value)} />
+          <label>
+            <span>Put up</span>
+            <input type="date" value={setOn} onChange={(e) => setSetOn(e.target.value)} />
+          </label>
+          <button
+            className="primary"
+            disabled={!setOn}
+            onClick={() => {
+              saveCage({ id: crypto.randomUUID(), name: name.trim() || null, setOn, checks: [], createdAt: now(), updatedAt: now(), deletedAt: null });
+              setAdding(false);
+              setName('');
+            }}
+          >
+            Add cage
+          </button>
+          <button onClick={() => setAdding(false)}>Cancel</button>
+        </div>
+      ) : (
+        <button onClick={() => setAdding(true)}>+ Add a browse cage</button>
+      )}
+    </section>
+  );
+}
+
+function CageRow({ cage, onSave }: { cage: BrowseCage; onSave(cage: BrowseCage): void }) {
+  const checks = cageChecks(cage);
+  const blank = { date: todayDate(), inside: '', outside: '', notes: '' };
+  const [draft, setDraft] = useState(blank);
+  const inside = Number(draft.inside);
+  const outside = Number(draft.outside);
+  const ok = draft.date && inside > 0 && outside >= 0 && draft.outside !== '';
+  const addCheck = () => {
+    if (!ok) return;
+    const check: CageCheck = { id: crypto.randomUUID(), date: draft.date, insideIn: inside, outsideIn: outside, notes: draft.notes.trim() || null, createdAt: new Date().toISOString(), deletedAt: null };
+    onSave({ ...cage, checks: [...cage.checks, check] });
+    setDraft(blank);
+  };
+  return (
+    <div className="cage">
+      <div className="cage-head">
+        <strong>{cage.name || 'Cage'}</strong>
+        <span className="muted">put up {formatPlotDate(cage.setOn)}</span>
+        <ConfirmDelete label="Remove" question="Remove this cage and its checks?" onDelete={() => onSave({ ...cage, deletedAt: new Date().toISOString() })} />
+      </div>
+      {checks.length > 0 && (
+        <table className="activity-table cage-table">
+          <thead>
+            <tr>
+              <th>Checked</th>
+              <th>Inside</th>
+              <th>Outside</th>
+              <th>Eaten</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {checks.map((c) => {
+              const s = browseShare(c);
+              return (
+                <tr key={c.id} title={c.notes ?? undefined}>
+                  <td>{formatPlotDate(c.date)}</td>
+                  <td>{c.insideIn} in</td>
+                  <td>{c.outsideIn} in</td>
+                  <td>{s == null ? '–' : <span className={`browse-tag browse-${browseLevel(s)}`}>{Math.round(s * 100)}%</span>}</td>
+                  <td>
+                    <button
+                      className="icon"
+                      aria-label="Remove this check"
+                      onClick={() => onSave({ ...cage, checks: cage.checks.map((x) => (x.id === c.id ? { ...x, deletedAt: new Date().toISOString() } : x)) })}
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <div className="cage-form">
+        <input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} aria-label="Date checked" />
+        <label>
+          <span>Inside</span>
+          <input type="number" min={0} step={0.5} inputMode="decimal" placeholder="in" value={draft.inside} onChange={(e) => setDraft({ ...draft, inside: e.target.value })} />
+        </label>
+        <label>
+          <span>Outside</span>
+          <input type="number" min={0} step={0.5} inputMode="decimal" placeholder="in" value={draft.outside} onChange={(e) => setDraft({ ...draft, outside: e.target.value })} />
+        </label>
+        <input type="text" placeholder="Notes (optional)" value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
+        <button disabled={!ok} onClick={addCheck}>
+          Save check
+        </button>
+      </div>
+    </div>
+  );
+}

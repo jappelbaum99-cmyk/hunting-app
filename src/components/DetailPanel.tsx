@@ -41,7 +41,7 @@ interface Common {
 
 type DetailPanelProps =
   | ({ kind: 'property'; record: Property; onChange(p: Property): void; offlineField: ReactNode; onShare(): void } & Common)
-  | ({ kind: 'area'; record: MapArea; onChange(a: MapArea): void; areaTypes: AreaTypeView[]; onAddTask(text: string): void; soilSamples: MapMarker[]; onOpenSoilTests(testId: string | null): void; plans: Plan[]; onAddPlan(kind: PlanKind): void; onOpenPlan(id: string): void } & Common)
+  | ({ kind: 'area'; record: MapArea; onChange(a: MapArea): void; areaTypes: AreaTypeView[]; onAddTask(text: string): void; soilSamples: MapMarker[]; onOpenSoilTests(testId: string | null): void; onOpenFoodPlot(): void; plans: Plan[]; onAddPlan(kind: PlanKind): void; onOpenPlan(id: string): void } & Common)
   | ({ kind: 'marker'; record: MapMarker; onChange(m: MapMarker): void; onLogHunt?: () => void; onTestSpot?: () => void; history?: ReactNode; thermals?: ReactNode; pinTypes: PinTypeView[]; unlocked: boolean; onToggleLock(): void } & Common)
   | ({ kind: 'overlay'; record: MapImageOverlay; onChange(o: MapImageOverlay): void; onRealign(): void } & Common)
   | ({ kind: 'trail'; record: MapTrail; onChange(t: MapTrail): void; trailStyles: HubSettings['trailStyles'] } & Common);
@@ -87,7 +87,7 @@ export function DetailPanel(props: DetailPanelProps) {
             <Field label="Offline maps">{props.offlineField}</Field>
           </>
         )}
-        {props.kind === 'area' && <AreaFields record={props.record} onChange={props.onChange} areaTypes={props.areaTypes} onAddTask={props.onAddTask} soilSamples={props.soilSamples} onOpenSoilTests={props.onOpenSoilTests} plans={props.plans} onAddPlan={props.onAddPlan} onOpenPlan={props.onOpenPlan} />}
+        {props.kind === 'area' && <AreaFields record={props.record} onChange={props.onChange} areaTypes={props.areaTypes} onAddTask={props.onAddTask} soilSamples={props.soilSamples} onOpenSoilTests={props.onOpenSoilTests} onOpenFoodPlot={props.onOpenFoodPlot} plans={props.plans} onAddPlan={props.onAddPlan} onOpenPlan={props.onOpenPlan} />}
         {props.kind === 'marker' && (
           <>
             <MarkerFields record={props.record} onChange={props.onChange} pinTypes={props.pinTypes} unlocked={props.unlocked} onToggleLock={props.onToggleLock} />
@@ -211,6 +211,7 @@ function AreaFields({
   onAddTask,
   soilSamples,
   onOpenSoilTests,
+  onOpenFoodPlot,
   plans,
   onAddPlan,
   onOpenPlan,
@@ -221,6 +222,7 @@ function AreaFields({
   onAddTask(text: string): void;
   soilSamples: MapMarker[];
   onOpenSoilTests(testId: string | null): void;
+  onOpenFoodPlot(): void;
   plans: Plan[];
   onAddPlan(kind: PlanKind): void;
   onOpenPlan(id: string): void;
@@ -243,7 +245,12 @@ function AreaFields({
         <span>{formatAcres(acresOf(record.geometry))}</span>
       </Field>
       {isPlotType(record.type, options.find((t) => t.id === record.type)?.label ?? '') && (
-        <PlotLog key={record.id} record={record} onChange={onChange} />
+        <>
+          <PlotLog key={record.id} record={record} onChange={onChange} />
+          <button className="plot-planner-link" onClick={onOpenFoodPlot}>
+            What to plant here, rotation, soil trends and browse cages ›
+          </button>
+        </>
       )}
       {/* Food plots, and any field with soil sample pins or tests in it. */}
       {(isPlotType(record.type, options.find((t) => t.id === record.type)?.label ?? '') || soilSamples.length > 0 || (record.soilTests ?? []).some((t) => !t.deletedAt)) && (
