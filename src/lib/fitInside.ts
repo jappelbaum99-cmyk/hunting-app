@@ -31,6 +31,20 @@ function cross(a: Position, b: Position, c: Position, d: Position): { t: number;
   return t > 1e-9 && t < 1 - 1e-9 && u >= 0 && u <= 1 ? { t, u } : null;
 }
 
+// Whether p lies on the ring's edge (within about a centimeter).
+function onEdge(p: Position, ring: Position[]): boolean {
+  const k = Math.cos((p[1] * Math.PI) / 180);
+  for (let i = 0; i < ring.length - 1; i++) {
+    const [a, b] = [ring[i], ring[i + 1]];
+    const dx = (b[0] - a[0]) * k;
+    const dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * k * dx + (p[1] - a[1]) * dy) / len2));
+    if (Math.hypot((p[0] - a[0]) * k - t * dx, p[1] - a[1] - t * dy) < 1e-7) return true;
+  }
+  return false;
+}
+
 interface Piece {
   // Start of the piece (a corner of the shape or a crossing of the line).
   p: Position;
@@ -38,8 +52,9 @@ interface Piece {
   in: boolean;
 }
 
-// The shape's outline cut into pieces at every crossing of the property line.
-function pieces(ring: Position[], property: Position[]): Piece[] {
+// The shape's outline cut into pieces at every crossing of the other ring.
+// `in` marks the pieces to keep: inside the other ring, or with `keepOutside`, outside it.
+function pieces(ring: Position[], property: Position[], keepOutside = false): Piece[] {
   const pts: Position[] = [];
   for (let i = 0; i < ring.length - 1; i++) {
     const [a, b] = [ring[i], ring[i + 1]];
@@ -54,7 +69,10 @@ function pieces(ring: Position[], property: Position[]): Piece[] {
   }
   return pts.map((p, i) => {
     const q = pts[(i + 1) % pts.length];
-    return { p, in: inside([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], property) };
+    const mid: Position = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    // A piece lying right on the other ring's edge (already lined up with it) is kept.
+    if (onEdge(mid, property)) return { p, in: true };
+    return { p, in: inside(mid, property) !== keepOutside };
   });
 }
 
@@ -69,7 +87,15 @@ export function sticksOut(ring: Position[], property: Position[]): boolean {
 // The shape cut to the property line. Both rings closed (first point repeated).
 // Returns the same ring when it doesn't stick out or can't be fit.
 export function fitInside(ring: Position[], property: Position[]): Position[] {
-  if (!sticksOut(ring, property)) return ring;
+  return trim(ring, property, false);
+}
+
+// Keeps the part of `ring` inside `property` (or with keepOutside, outside it),
+// following that ring's edge where it's cut. Both rings closed.
+function trim(ring: Position[], property: Position[], keepOutside: boolean): Position[] {
+  if (ring.length < 4 || property.length < 4) return ring;
+  const first = pieces(ring, property, keepOutside);
+  if (!(first.some((x) => x.in) && first.some((x) => !x.in))) return ring;
   const scaleX = Math.cos((ring[0][1] * Math.PI) / 180);
   const dist = (a: Position, b: Position) => Math.hypot((a[0] - b[0]) * scaleX, a[1] - b[1]);
   const along = [0];
@@ -107,8 +133,8 @@ export function fitInside(ring: Position[], property: Position[]): Position[] {
     return probes.filter((p) => inside(p, ring)).length / Math.max(1, probes.length);
   };
 
-  const all = pieces(ring, property);
-  // Start on a piece that's inside, so each outside stretch is whole.
+  const all = first;
+  // Start on a piece that's kept, so each outside stretch is whole.
   const start = all.findIndex((x, i) => x.in && !all[(i + all.length - 1) % all.length].in);
   if (start === -1) return ring;
   const ordered = [...all.slice(start), ...all.slice(0, start)];
@@ -135,4 +161,35 @@ export function fitInside(ring: Position[], property: Position[]): Position[] {
   const cleaned = out.filter((p, k) => k === 0 || dist(p, out[k - 1]) > 1e-10);
   cleaned.push(cleaned[0]);
   return cleaned.length >= 4 ? cleaned : ring;
+}
+
+// ---------- Cut out ----------
+// An area cut out of the shapes around it, so they butt up to it instead of
+// overlapping. A shape that runs partly over it is cut back along its edge; a
+// shape it sits inside gets it as a hole. Rings closed (first point repeated).
+// Returns null when the shape doesn't change (no overlap, or the shape sits
+// entirely inside the cut, which isn't removed).
+export function cutOut<G extends { type: 'Polygon'; coordinates: Position[][] } | { type: 'MultiPolygon'; coordinates: Position[][][] }>(geometry: G, cut: Position[]): G | null {
+  const polys = geometry.type === 'Polygon' ? [geometry.coordinates as Position[][]] : (geometry.coordinates as Position[][][]);
+  let changed = false;
+  const next = polys.map((poly) => {
+    const [outer, ...holes] = poly;
+    const trimmed = trim(outer, cut, true);
+    if (trimmed !== outer) {
+      changed = true;
+      return [trimmed, ...holes];
+    }
+    // The cut sits wholly inside: it becomes a hole (unless it already is one).
+    const cutInside = cut.slice(0, -1).every((p) => inside(p, outer));
+    const outerInsideCut = outer.slice(0, -1).every((p) => inside(p, cut));
+    if (cutInside && !outerInsideCut) {
+      const already = holes.some((h) => h.length === cut.length && h.every((p, k) => Math.abs(p[0] - cut[k][0]) < 1e-9 && Math.abs(p[1] - cut[k][1]) < 1e-9));
+      if (already) return poly;
+      changed = true;
+      return [outer, ...holes, cut];
+    }
+    return poly;
+  });
+  if (!changed) return null;
+  return (geometry.type === 'Polygon' ? { type: 'Polygon', coordinates: next[0] } : { type: 'MultiPolygon', coordinates: next }) as G;
 }

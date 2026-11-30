@@ -58,8 +58,8 @@ import { huntPosition, kindInfo, MAX_YARDS, reportWeather } from '@/lib/reports'
 import { newPlan, placeOfPlan, plansFor, type PlanPlace } from '@/lib/plans';
 import { compassPointOf, rateStands, sitsFor, sortRated, type StandRating } from '@/lib/standRating';
 import { rateThroughSit, type SitSummary } from '@/lib/sitRating';
-import { BLEND_DISTANCE_M, BLEND_MIN_LENGTH_M, followNearbyLines, followTrail, MATCH_REACH_M, matchStretch, removeSpikes, ringsOf as ringsOfShapes, TRAIL_FOLLOW_DISTANCE_M } from '@/lib/snap';
-import { fitInside, sticksOut } from '@/lib/fitInside';
+import { followNearbyLines, followTrail, MATCH_REACH_M, matchStretch, ringsOf as ringsOfShapes, TRAIL_FOLLOW_DISTANCE_M } from '@/lib/snap';
+import { cutOut, fitInside, sticksOut } from '@/lib/fitInside';
 import { areaTypeInfo, areaTypeList, categoryStyle, propertyColor } from '@/lib/styles';
 import { hourAt, weatherAt, weatherFor } from '@/lib/weather';
 import { terrainAt, thermalAt, thermalDay, withThermals } from '@/lib/thermals';
@@ -69,7 +69,7 @@ import { elevationAt, loadElevationAround } from '@/map/elevation';
 import { UpdateBanner, useUpdateCheck } from '@/components/UpdateBanner';
 import { DEFAULT_LAYERS, type MapLayersState } from '@/map/layers';
 import { DEFAULT_CENTER, MapView, STAND_TEST_DEER, type AlignMarker, type MapViewHandle, type HuntSpotView, type OverlayView, type SightingView } from '@/map/MapView';
-import type { ActionItem, AreaGeometry, AreaType, FieldNote, FieldPin, FieldTrack, HuntReport, Sighting, MapArea, MapTrail, TrailKind, MapImageOverlay, MapMarker, MarkerType, PosterSettings, Property, HubSettings, Selection } from '@/types/models';
+import type { ActionItem, AreaGeometry, AreaType, FieldNote, FieldPin, FieldTrack, HuntReport, Sighting, MapArea, MapTrail, TrailKind, MapImageOverlay, MapMarker, MarkerType, PosterSettings, Property, HubSettings, Section, Selection } from '@/types/models';
 
 // How far around each stand lidar elevation is loaded for thermal paths, meters.
 const THERMAL_RADIUS_M = 400;
@@ -195,6 +195,12 @@ export function App() {
   // Edit shape › Match part of the edge: picking the stretch's first and last corners.
   // Corners picked on the map: one, then two; then a click on a neighbor lines the stretch up with it.
   const [stretch, setStretch] = useState<{ ring: number; picks: number[] } | null>(null);
+  // Corners dragged this edit (from where to where), to move the same corner on
+  // neighbors that share it; and whether shared corners move together.
+  const [cornerMoves, setCornerMoves] = useState<{ from: Position; to: Position }[]>([]);
+  const [linkCorners, setLinkCorners] = useState(true);
+  // The areas as they were before the last "cut out of the areas around it", for Undo.
+  const [lastCut, setLastCut] = useState<{ areaId: string; before: MapArea[] } | null>(null);
   const [editHistory, setEditHistory] = useState<Position[][][]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -283,6 +289,55 @@ export function App() {
     setEditHistory([]);
   }, []);
 
+  // Linked corners: a corner of another area or section sitting on the same spot
+  // (within about 10 cm) as one of this shape's corners.
+  const SHARED_DEG = 1e-6;
+  const samePoint = (a: Position, b: Position) => Math.abs(a[0] - b[0]) < SHARED_DEG && Math.abs(a[1] - b[1]) < SHARED_DEG;
+  const neighborShapes = (target: EditTarget, id: string) => [
+    ...hub.areas.filter((a) => !(target === 'area' && a.id === id)).map((a) => ({ kind: 'area' as const, record: a, geometry: a.geometry })),
+    ...hub.sections.filter((x) => !(target === 'section' && x.id === id)).map((x) => ({ kind: 'section' as const, record: x, geometry: x.geometry })),
+  ];
+  const linkedCorners = (target: EditTarget, id: string, rings: Position[][]): string[] => {
+    if (!linkCorners || (target !== 'area' && target !== 'section')) return [];
+    const others = neighborShapes(target, id).flatMap((n) => ringsOfShapes([n.geometry]).flat());
+    const keys: string[] = [];
+    rings.forEach((ring, r) => ring.forEach((p, i) => others.some((q) => samePoint(p, q)) && keys.push(`${r}-${i}`)));
+    return keys;
+  };
+  // On Done: each corner dragged away from a spot it shared moves on the
+  // neighbors too (unless unlinked, or the drag was undone). Returns their names.
+  const moveSharedCorners = (target: EditTarget, id: string, rings: Position[][]): string[] => {
+    if (!linkCorners) return [];
+    const final = rings.flat();
+    const moves = cornerMoves.filter((m) => final.some((p) => samePoint(p, m.to)) && !final.some((p) => samePoint(p, m.from)));
+    if (!moves.length) return [];
+    const names: string[] = [];
+    for (const n of neighborShapes(target, id)) {
+      let changed = false;
+      const shift = (p: Position): Position => {
+        const m = moves.find((x) => samePoint(p, x.from));
+        if (!m) return p;
+        changed = true;
+        return [m.to[0], m.to[1]];
+      };
+      const geometry: AreaGeometry =
+        n.geometry.type === 'Polygon'
+          ? { type: 'Polygon', coordinates: n.geometry.coordinates.map((ring) => ring.map(shift)) }
+          : { type: 'MultiPolygon', coordinates: n.geometry.coordinates.map((poly) => poly.map((ring) => ring.map(shift))) };
+      if (!changed) continue;
+      if (n.kind === 'area') hub.saveArea({ ...n.record, geometry } as MapArea);
+      else hub.saveSection({ ...n.record, geometry } as Section);
+      names.push(n.record.name || (n.kind === 'area' ? 'an area' : 'a section'));
+    }
+    return names;
+  };
+  const cornerMoved = (from: Position, to: Position) =>
+    setCornerMoves((moves) => {
+      // A corner dragged again keeps where it started.
+      const earlier = moves.find((m) => samePoint(m.to, from));
+      return earlier ? moves.map((m) => (m === earlier ? { from: m.from, to } : m)) : [...moves, { from, to }];
+    });
+
   // Reshape a saved shape: its corners get handles until Done or Cancel.
   const startEdit = (target: EditTarget, id: string) => {
     const shape =
@@ -300,6 +355,9 @@ export function App() {
     setEditRings(rings);
     setEditHistory([]);
     setStretch(null);
+    setCornerMoves([]);
+    // Linked again for each new edit, so it isn't left off by accident.
+    setLinkCorners(true);
     setMode({ kind: 'edit', target, id });
   };
 
@@ -331,6 +389,11 @@ export function App() {
         hub.saveSection({ ...s, geometry: withRings(s.geometry, followed) });
         if (followed.some((ring, i) => ring !== editRings[i])) setNotice(`${s.name} now follows the property line where it runs close to it.`);
       }
+    }
+    // Shared corners: the same corner on neighboring areas and sections moves too.
+    const linkedNames = mode.target === 'area' || mode.target === 'section' ? moveSharedCorners(mode.target, mode.id, editRings) : [];
+    if (mode.target === 'property' || mode.target === 'section') {
+      // Saved above.
     } else if (mode.target === 'area') {
       const a = hub.areas.find((r) => r.id === mode.id);
       if (a) {
@@ -350,10 +413,11 @@ export function App() {
       const t = hub.trails.find((r) => r.id === mode.id);
       if (t) hub.saveTrail(withParts(t, editRings));
     }
+    if (linkedNames.length) setNotice(`Moved the shared corner${cornerMoves.length > 1 ? 's' : ''} on ${linkedNames.join(', ')} too.`);
     const selected: Selection = mode.target === 'property' ? { kind: 'property', id: mode.id } : mode.target === 'section' ? { kind: 'section', id: mode.id } : mode.target === 'area' ? { kind: 'area', id: mode.id } : { kind: 'trail', id: mode.id };
     cancelMode();
     setSelection(selected);
-  }, [mode, editRings, hub, cancelMode]);
+  }, [mode, editRings, hub, cancelMode, cornerMoves, linkCorners]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Trails near the shape being reshaped, for "Follow a trail".
   const NEAR_TRAIL_M = 150;
@@ -370,21 +434,19 @@ export function App() {
       .map((t) => ({ id: t.id, name: t.name }));
   })();
   // The shape's edge moves onto the trail wherever it runs beside it (Undo puts it back).
-  // Areas and sections next to the shape being reshaped, to blend its edge into.
-  const nearShapes = (() => {
-    if (mode.kind !== 'edit' || mode.target === 'trail' || !editRings) return [];
-    const pts = editRings.flat();
-    if (pts.length === 0) return [];
-    const scaleX = 111320 * Math.cos((pts[0][1] * Math.PI) / 180);
-    const [w, s, e, n] = pts.reduce(([a, b, c, d], p) => [Math.min(a, p[0]), Math.min(b, p[1]), Math.max(c, p[0]), Math.max(d, p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
-    const padX = NEAR_TRAIL_M / scaleX;
-    const padY = NEAR_TRAIL_M / 110540;
-    const near = (g: AreaGeometry) => ringsOfShapes([g]).some((r) => r.some((p) => p[0] >= w - padX && p[0] <= e + padX && p[1] >= s - padY && p[1] <= n + padY));
-    return [
-      ...hub.areas.filter((a) => !(mode.target === 'area' && a.id === mode.id) && near(a.geometry)).map((a) => ({ id: `area:${a.id}`, name: a.name, geometry: a.geometry })),
-      ...hub.sections.filter((x) => !(mode.target === 'section' && x.id === mode.id) && near(x.geometry)).map((x) => ({ id: `section:${x.id}`, name: x.name, geometry: x.geometry })),
-    ];
-  })();
+  // Areas that run over this one, and how each looks with it cut out of them
+  // (a hole where it sits inside, or cut back along its edge). Areas inside it are left alone.
+  const cutTargetsFor = (record: MapArea): { area: MapArea; geometry: AreaGeometry }[] => {
+    const cutters = record.geometry.type === 'Polygon' ? [record.geometry.coordinates[0]] : record.geometry.coordinates.map((p) => p[0]);
+    const out: { area: MapArea; geometry: AreaGeometry }[] = [];
+    for (const area of hub.areas) {
+      if (area.id === record.id || area.deletedAt || !booleanIntersects(area.geometry, record.geometry)) continue;
+      let geometry: AreaGeometry = area.geometry;
+      for (const ring of cutters) geometry = cutOut(geometry, ring) ?? geometry;
+      if (geometry !== area.geometry) out.push({ area, geometry });
+    }
+    return out;
+  };
 
   // Line up a stretch, all on the map: click a corner, click another, then click
   // the neighbor (an area, section, property line or trail). The stretch between
@@ -445,26 +507,6 @@ export function App() {
   const followTrailEdge = (id: string | 'all') => {
     if (!editRings) return;
     setStretch(null);
-    // Blend into a neighboring area or section (or all of them): edges running
-    // close to theirs move onto them, so the two share one edge.
-    if (id === 'shapes' || id.startsWith('area:') || id.startsWith('section:')) {
-      const picked = id === 'shapes' ? nearShapes : nearShapes.filter((x) => x.id === id);
-      const lines = ringsOfShapes(picked.map((x) => x.geometry));
-      const next = editRings.map((ring) => {
-        const closed = [...ring, ring[0]];
-        const result = followNearbyLines(closed, lines, BLEND_DISTANCE_M, BLEND_MIN_LENGTH_M);
-        return result === closed ? ring : removeSpikes(result.slice(0, -1));
-      });
-      const name = id === 'shapes' ? 'the shapes next to it' : (picked[0]?.name ?? 'it');
-      if (next.every((ring, i) => ring === editRings[i])) {
-        setNotice(`No edge runs close to ${name}. Drag a corner closer, then try again.`);
-        return;
-      }
-      setEditHistory((h) => [...h, editRings]);
-      setEditRings(next);
-      setNotice(`The edge now matches ${name} where they ran side by side. Undo puts it back; Done saves it.`);
-      return;
-    }
     if (id === 'fit') {
       const next = editRings.map((ring) => {
         const closed = [...ring, ring[0]];
@@ -479,22 +521,6 @@ export function App() {
       setEditHistory((h) => [...h, editRings]);
       setEditRings(next);
       setNotice('Cut to the property line. Undo puts it back; Done saves it.');
-      return;
-    }
-    if (id === 'property') {
-      const lines = ringsOfShapes(hub.properties.filter((p) => !(mode.kind === 'edit' && mode.target === 'property' && p.id === mode.id)).map((p) => p.boundary));
-      const next = editRings.map((ring) => {
-        const closed = [...ring, ring[0]];
-        const result = followNearbyLines(closed, lines, BLEND_DISTANCE_M, BLEND_MIN_LENGTH_M);
-        return result === closed ? ring : removeSpikes(result.slice(0, -1));
-      });
-      if (next.every((ring, i) => ring === editRings[i])) {
-        setNotice('No edge runs close to a property line. Drag a corner closer, then try again.');
-        return;
-      }
-      setEditHistory((h) => [...h, editRings]);
-      setEditRings(next);
-      setNotice('The edge now follows the property line where it ran close to it. Undo puts it back; Done saves it.');
       return;
     }
     const parts = (id === 'all' ? hub.trails.filter((t) => nearTrails.some((n) => n.id === t.id)) : hub.trails.filter((t) => t.id === id)).flatMap(trailParts);
@@ -2265,7 +2291,8 @@ export function App() {
           trails={hub.trails.filter((t) => t.id !== editing?.id)}
           fieldTracks={hub.fieldTracks.filter((t) => t.status === 'new')}
           draftLine={testing?.step === 'route' || (mode.kind === 'draw' && mode.target === 'trail')}
-          editShape={editRings && mode.kind === 'edit' ? { rings: editRings, closed: mode.target !== 'trail', color: editColor, picked: stretch ? { ring: stretch.ring, indexes: stretch.picks } : null } : null}
+          editShape={editRings && mode.kind === 'edit' ? { rings: editRings, closed: mode.target !== 'trail', color: editColor, picked: stretch ? { ring: stretch.ring, indexes: stretch.picks } : null, linked: linkedCorners(mode.target, mode.id, editRings) } : null}
+          onCornerMoved={cornerMoved}
           onPickCorner={pickCorner}
           onEditClickShapes={clickShapesWhileEditing}
           onEditBegin={() => editRings && setEditHistory((h) => [...h, editRings])}
@@ -2436,12 +2463,13 @@ export function App() {
             title={editTitle}
             rings={editRings}
             trails={[
-              // The whole outline at once.
-              ...(mode.target === 'property' ? [] : [{ id: 'fit', name: 'Fit inside the property line', group: OUTLINE_GROUP }, { id: 'property', name: 'Blend to the property line', group: OUTLINE_GROUP }]),
-              ...(nearShapes.length > 0 ? [{ id: 'shapes', name: nearShapes.length > 1 ? 'Blend to every shape next to it' : `Blend to ${nearShapes[0].name}`, group: OUTLINE_GROUP }] : []),
+              // The whole outline at once, and trails.
+              ...(mode.target === 'property' ? [] : [{ id: 'fit', name: 'Fit inside the property line', group: OUTLINE_GROUP }]),
               ...nearTrails.map((t) => ({ ...t, group: TRAIL_GROUP })),
             ]}
             onFollowTrail={followTrailEdge}
+            linkCorners={mode.target === 'area' || mode.target === 'section' ? linkCorners : undefined}
+            onLinkCorners={setLinkCorners}
             canUndo={editHistory.length > 0}
             onUndo={undoEdit}
             onCancel={cancelMode}
@@ -2687,6 +2715,23 @@ export function App() {
           onAddTask={(text) => addWorkCard(text, record.propertyId)}
           onOpenSoilTests={(testId) => setSoilWindow({ initial: testId ? { kind: 'test', areaId: record.id, testId } : null })}
           onOpenFoodPlot={() => setFoodPlotWindow({ initialId: record.id })}
+          cutTargets={cutTargetsFor(record).map(({ area }) => area.name || 'an area')}
+          onCutOut={() => {
+            const cuts = cutTargetsFor(record);
+            if (!cuts.length) return;
+            setLastCut({ areaId: record.id, before: cuts.map((c) => c.area) });
+            for (const { area, geometry } of cuts) hub.saveArea({ ...area, geometry });
+            setNotice(`Cut ${record.name || 'this area'} out of ${cuts.map((c) => c.area.name || 'an area').join(', ')}. They now butt up to it.`);
+          }}
+          onUndoCut={
+            lastCut && lastCut.areaId === record.id
+              ? () => {
+                  for (const area of lastCut.before) hub.saveArea(area);
+                  setLastCut(null);
+                  setNotice('Put back as they were.');
+                }
+              : undefined
+          }
           plans={plansFor(hub.plans, { kind: 'area', id: record.id })}
           onAddPlan={(kind) => addPlan({ kind: 'area', id: record.id }, kind)}
           onOpenPlan={(id) => setOpenPlan({ place: { kind: 'area', id: record.id }, planId: id })}

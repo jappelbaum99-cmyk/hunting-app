@@ -7289,3 +7289,49 @@ button.log-hunt.active {
 .edit-handle.edit-hidden {
   display: none;
 }
+
+/* An area's card: areas running over it, and making them fit around it. */
+.cut-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 2px 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fill);
+  font-size: 13px;
+}
+
+.cut-out-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Edit shape: corners shared with a neighbor wear a second ring. */
+.edit-corner.edit-linked {
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.9),
+    0 0 0 5px rgba(0, 0, 0, 0.45);
+}
+
+.link-corners {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* The first-time tip over the edit bar. */
+.edit-tip {
+  flex: 1 1 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(111, 183, 255, 0.16);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.edit-tip .link-button {
+  margin-left: 8px;
+}

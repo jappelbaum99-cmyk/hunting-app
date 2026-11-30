@@ -109,23 +109,54 @@ export function LineEditBar(props: {
 }
 
 // Shown while reshaping a saved shape.
+const LINE_UP_TIP_KEY = 'hunting-hub-tip-line-up';
+
 export function EditBar(props: {
   title: string;
   rings: Position[][];
   // Trails near the shape, to make its edge follow (the trail becomes the border).
   trails?: { id: string; name: string; group?: string }[];
   onFollowTrail?(id: string | 'all'): void;
+  // Areas and sections: whether corners shared with neighbors move with them.
+  linkCorners?: boolean;
+  onLinkCorners?(on: boolean): void;
   canUndo: boolean;
   onUndo(): void;
   onCancel(): void;
   onDone(): void;
 }) {
   const size = formatAcres(props.rings.reduce((t, ring) => t + (ring.length >= 3 ? acresOf(pointsToPolygon(ring)) : 0), 0));
+  const [tip, setTip] = useState(() => localStorage.getItem(LINE_UP_TIP_KEY) !== 'seen');
   return (
     <div className="draw-bar">
+      {tip && (
+        <div className="edit-tip" role="note">
+          <strong>Line up an edge:</strong> click two corners, then click the neighbor (an area, section, property line or trail). That stretch snaps onto it.
+          {props.linkCorners !== undefined && ' Corners with a ring are shared with a neighbor and move with it.'}
+          <button
+            className="link-button"
+            onClick={() => {
+              setTip(false);
+              try {
+                localStorage.setItem(LINE_UP_TIP_KEY, 'seen');
+              } catch {
+                // Only a convenience.
+              }
+            }}
+          >
+            Got it
+          </button>
+        </div>
+      )}
       <span>
-        Editing <strong>{props.title}</strong>: drag corners, click + to add one, right-click a corner to remove it. To line part of it up with a neighbor, click two corners, then the neighbor. · {size}
+        Editing <strong>{props.title}</strong>: drag corners, click + to add one, right-click to remove; click two corners, then a neighbor, to line them up. · {size}
       </span>
+      {props.linkCorners !== undefined && props.onLinkCorners && (
+        <label className="check link-corners" title="Corners shared with a neighboring area or section (drawn with a ring) move on the neighbor too">
+          <input type="checkbox" checked={props.linkCorners} onChange={(e) => props.onLinkCorners!(e.target.checked)} />
+          <span>Move shared corners with neighbors</span>
+        </label>
+      )}
       {props.trails && props.trails.length > 0 && props.onFollowTrail && (
         <select
           className="follow-trail"
@@ -137,7 +168,7 @@ export function EditBar(props: {
           <option value="">Line up with…</option>
           {[...new Set(props.trails.map((t) => t.group ?? ''))].map((group) => {
             const items = props.trails!.filter((t) => (t.group ?? '') === group);
-            const trailsHere = items.filter((t) => !['property', 'fit', 'shapes'].includes(t.id));
+            const trailsHere = items.filter((t) => t.id !== 'fit');
             const options = (
               <>
                 {items.map((t) => (

@@ -129,7 +129,10 @@ interface MapViewProps {
   draftLine: boolean;
   // A shape being reshaped: its rings (corners, not repeating the first), or null.
   // `picked`: corners clicked to pick a stretch of the edge (one, then two).
-  editShape: { rings: Position[][]; closed: boolean; color: string; picked?: { ring: number; indexes: number[] } | null } | null;
+  // `linked`: corners shared with a neighbor ("ring-index"), drawn with a ring.
+  editShape: { rings: Position[][]; closed: boolean; color: string; picked?: { ring: number; indexes: number[] } | null; linked?: string[] } | null;
+  // A corner dragged from one spot to another (once, when the drag ends).
+  onCornerMoved?(from: Position, to: Position): void;
   // A corner clicked (not dragged), and what's under a click on the map while editing.
   onPickCorner?(ring: number, index: number): void;
   onEditClickShapes?(hits: { kind: 'area' | 'section' | 'property' | 'trail'; id: string }[]): void;
@@ -1565,6 +1568,7 @@ export function MapView(props: MapViewProps) {
         const picks = editShape.picked;
         const picked = item.kind === 'corner' && picks?.ring === item.ring && picks.indexes.includes(item.index);
         el.classList.toggle('edit-picked', picked);
+        el.classList.toggle('edit-linked', item.kind === 'corner' && !!editShape.linked?.includes(`${item.ring}-${item.index}`));
         // With a stretch being picked, the + handles step aside.
         el.classList.toggle('edit-hidden', !!picks && item.kind === 'add');
         el.title =
@@ -1587,14 +1591,23 @@ export function MapView(props: MapViewProps) {
           marker.setDraggable(true);
           // A click right after a drag is the drag ending, not a pick.
           let dragged = false;
+          let from: Position | null = null;
+          let to: Position | null = null;
           marker.on('dragstart', () => {
             dragged = true;
+            from = current()[ringIndex]?.[index] ?? null;
+            to = null;
             latest.current.onEditBegin();
+          });
+          marker.on('dragend', () => {
+            if (from && to) latest.current.onCornerMoved?.(from, to);
+            from = null;
           });
           marker.on('drag', () => {
             const { lng, lat } = marker.getLngLat();
             const snap = findSnap(map.project([lng, lat]), latest.current.snapRings, latest.current.snapPx, (p) => map.project(p));
             const at = snap?.position ?? [lng, lat];
+            to = at;
             const was = current()[ringIndex][index];
             // Branches of a line share the corner where they meet, so it moves on all of them.
             const moved = latest.current.editShape?.closed

@@ -41,7 +41,7 @@ interface Common {
 
 type DetailPanelProps =
   | ({ kind: 'property'; record: Property; onChange(p: Property): void; offlineField: ReactNode; onShare(): void } & Common)
-  | ({ kind: 'area'; record: MapArea; onChange(a: MapArea): void; areaTypes: AreaTypeView[]; onAddTask(text: string): void; soilSamples: MapMarker[]; onOpenSoilTests(testId: string | null): void; onOpenFoodPlot(): void; plans: Plan[]; onAddPlan(kind: PlanKind): void; onOpenPlan(id: string): void } & Common)
+  | ({ kind: 'area'; record: MapArea; onChange(a: MapArea): void; areaTypes: AreaTypeView[]; onAddTask(text: string): void; soilSamples: MapMarker[]; onOpenSoilTests(testId: string | null): void; onOpenFoodPlot(): void; cutTargets: string[]; onCutOut(): void; onUndoCut?: () => void; plans: Plan[]; onAddPlan(kind: PlanKind): void; onOpenPlan(id: string): void } & Common)
   | ({ kind: 'marker'; record: MapMarker; onChange(m: MapMarker): void; onLogHunt?: () => void; onTestSpot?: () => void; history?: ReactNode; thermals?: ReactNode; pinTypes: PinTypeView[]; unlocked: boolean; onToggleLock(): void } & Common)
   | ({ kind: 'overlay'; record: MapImageOverlay; onChange(o: MapImageOverlay): void; onRealign(): void } & Common)
   | ({ kind: 'trail'; record: MapTrail; onChange(t: MapTrail): void; trailStyles: HubSettings['trailStyles'] } & Common);
@@ -87,7 +87,7 @@ export function DetailPanel(props: DetailPanelProps) {
             <Field label="Offline maps">{props.offlineField}</Field>
           </>
         )}
-        {props.kind === 'area' && <AreaFields record={props.record} onChange={props.onChange} areaTypes={props.areaTypes} onAddTask={props.onAddTask} soilSamples={props.soilSamples} onOpenSoilTests={props.onOpenSoilTests} onOpenFoodPlot={props.onOpenFoodPlot} plans={props.plans} onAddPlan={props.onAddPlan} onOpenPlan={props.onOpenPlan} />}
+        {props.kind === 'area' && <AreaFields record={props.record} onChange={props.onChange} areaTypes={props.areaTypes} onAddTask={props.onAddTask} soilSamples={props.soilSamples} onOpenSoilTests={props.onOpenSoilTests} onOpenFoodPlot={props.onOpenFoodPlot} cutTargets={props.cutTargets} onCutOut={props.onCutOut} onUndoCut={props.onUndoCut} plans={props.plans} onAddPlan={props.onAddPlan} onOpenPlan={props.onOpenPlan} />}
         {props.kind === 'marker' && (
           <>
             <MarkerFields record={props.record} onChange={props.onChange} pinTypes={props.pinTypes} unlocked={props.unlocked} onToggleLock={props.onToggleLock} />
@@ -212,6 +212,9 @@ function AreaFields({
   soilSamples,
   onOpenSoilTests,
   onOpenFoodPlot,
+  cutTargets,
+  onCutOut,
+  onUndoCut,
   plans,
   onAddPlan,
   onOpenPlan,
@@ -223,6 +226,9 @@ function AreaFields({
   soilSamples: MapMarker[];
   onOpenSoilTests(testId: string | null): void;
   onOpenFoodPlot(): void;
+  cutTargets: string[];
+  onCutOut(): void;
+  onUndoCut?: () => void;
   plans: Plan[];
   onAddPlan(kind: PlanKind): void;
   onOpenPlan(id: string): void;
@@ -244,6 +250,7 @@ function AreaFields({
       <Field label="Size">
         <span>{formatAcres(acresOf(record.geometry))}</span>
       </Field>
+      <CutOutField key={`cut-${record.id}`} names={cutTargets} onCut={onCutOut} onUndo={onUndoCut} />
       {isPlotType(record.type, options.find((t) => t.id === record.type)?.label ?? '') && (
         <>
           <PlotLog key={record.id} record={record} onChange={onChange} />
@@ -260,6 +267,52 @@ function AreaFields({
       <SchedulesField key={`schedules-${record.id}`} schedules={record.schedules} onChange={(schedules) => onChange({ ...record, schedules })} />
       <NotesField value={record.notes} onChange={(notes) => onChange({ ...record, notes })} />
     </>
+  );
+}
+
+// Areas running over this one: cut it out of them, so they butt up to it
+// (asked in place first, with Undo after).
+function CutOutField({ names, onCut, onUndo }: { names: string[]; onCut(): void; onUndo?: () => void }) {
+  const [asking, setAsking] = useState(false);
+  if (onUndo && names.length === 0) {
+    return (
+      <div className="cut-out">
+        <span className="muted">The areas around it now butt up to it.</span>
+        <button className="link-button" onClick={onUndo}>
+          Undo
+        </button>
+      </div>
+    );
+  }
+  if (names.length === 0) return null;
+  const list = names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
+  return (
+    <div className="cut-out">
+      <span className="muted">
+        Overlaps {list}.
+      </span>
+      {asking ? (
+        <span className="cut-out-ask">
+          <span>
+            Cut it out of {names.length === 1 ? 'that area' : `those ${names.length} areas`}?
+          </span>
+          <button
+            className="primary"
+            onClick={() => {
+              setAsking(false);
+              onCut();
+            }}
+          >
+            Cut it out
+          </button>
+          <button onClick={() => setAsking(false)}>Keep</button>
+        </span>
+      ) : (
+        <button onClick={() => setAsking(true)} title="The areas around it are cut back to its edge (or get it as a hole), so they butt up to it instead of overlapping">
+          Make them fit around it
+        </button>
+      )}
+    </div>
   );
 }
 
