@@ -173,6 +173,8 @@ input[type='checkbox'] {
   accent-color: var(--accent);
   width: 16px;
   height: 16px;
+  /* Stays full size beside a long label that wraps. */
+  flex-shrink: 0;
 }
 
 /* Shared glass surface for every floating panel. */
@@ -3571,10 +3573,6 @@ body.resizing {
 }
 
 /* Trail Cameras workspace (over the map) */
-.camera-card .forecast-card-icon {
-  background: #3a2a1c;
-  color: var(--accent);
-}
 
 .camera-overlay {
   position: absolute;
@@ -6935,4 +6933,36 @@ button.log-hunt.active {
 
 .location-stats-charts {
   gap: 10px;
+}
+
+/* Sidebar fold headings (Join the Camp, Map Elements, Import/Export, the lists):
+   one height, the title centered with equal space above and below, so the
+   hover shading sits evenly around it; the count and arrow the same in each. */
+.section-toggle,
+.map-elements-banner {
+  min-height: 36px;
+  align-items: center;
+}
+
+.section-toggle h2 {
+  margin-top: 0;
+  margin-bottom: 0;
+  align-items: center;
+}
+
+.map-elements-banner {
+  margin-top: 0;
+}
+
+.map-elements-banner .count,
+.section-toggle .count {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.map-elements-banner .chevron,
+.section-toggle .chevron {
+  font-weight: 500;
+  line-height: 1;
 }

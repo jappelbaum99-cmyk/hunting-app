@@ -145,7 +145,7 @@ export function SummaryPanel(props: SummaryPanelProps) {
         <button className="back" onClick={props.onClose}>
           ‹ Back
         </button>
-        <h2>Summary</h2>
+        <h2>Property Summary</h2>
       </div>
 
       {props.properties.length > 1 && (

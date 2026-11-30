@@ -241,6 +241,10 @@ export function LayerPanel({ layers, onChange, settings, onChangeSettings }: Lay
           )}
           {layers.terrain && <p className="hint">Tilt and turn with the right mouse button (or Ctrl + drag). Turn it off to go back to flat.</p>}
 
+          <label className="check" title="The colored fill inside properties, sections and areas. Their outlines stay.">
+            <input type="checkbox" checked={layers.shading !== false} onChange={(e) => set({ shading: e.target.checked })} />
+            <span>Area shading</span>
+          </label>
           <label className="check">
             <input type="checkbox" checked={layers.sightings} onChange={(e) => set({ sightings: e.target.checked })} />
             <span>Deer sightings from hunt reports</span>

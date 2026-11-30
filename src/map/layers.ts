@@ -32,6 +32,8 @@ export interface MapLayersState {
   terrain: boolean;
   // How much taller than real the hills are drawn in 3D, 1-3x.
   terrainHeight: number;
+  // The shading inside properties, sections and areas (their outlines stay). On unless false.
+  shading?: boolean;
 }
 
 export const DEFAULT_LAYERS: MapLayersState = {
@@ -46,6 +48,7 @@ export const DEFAULT_LAYERS: MapLayersState = {
   huntSpots: false,
   terrain: false,
   terrainHeight: 1,
+  shading: true,
 };
 
 export const BASE_MAPS: { id: BaseMapId; label: string }[] = [

@@ -1166,7 +1166,9 @@ export function MapView(props: MapViewProps) {
     const prop = outlineLook('property', settings);
     const sec = outlineLook('section', settings);
     const cap = (pattern: string) => (pattern === 'dotted' ? 'round' : 'butt');
-    map.setPaintProperty('property-fill', 'fill-opacity', ['case', ['get', 'selected'], Math.min(1, prop.fillOpacity * 2 + 0.02), prop.fillOpacity]);
+    // Shading off (Choose Map): clear fills, still there to click; a selected one keeps a light tint.
+    const shade = layers.shading !== false;
+    map.setPaintProperty('property-fill', 'fill-opacity', ['case', ['get', 'selected'], Math.min(1, prop.fillOpacity * 2 + 0.02), shade ? prop.fillOpacity : 0]);
     map.setPaintProperty('property-line', 'line-width', ['case', ['get', 'selected'], prop.width + 1, prop.width]);
     map.setPaintProperty('property-line', 'line-dasharray', dashFor(prop.pattern, 'property'));
     map.setLayoutProperty('property-line', 'line-cap', cap(prop.pattern));
@@ -1175,21 +1177,21 @@ export function MapView(props: MapViewProps) {
     map.setPaintProperty('property-casing', 'line-opacity', prop.pattern === 'solid' ? 0.5 * prop.lineOpacity : 0);
     // A selected outline stays fully visible however faint the rest are.
     map.setPaintProperty('property-line', 'line-opacity', ['case', ['get', 'selected'], 1, prop.lineOpacity]);
-    map.setPaintProperty('section-fill', 'fill-opacity', ['case', ['get', 'selected'], Math.min(1, sec.fillOpacity * 2 + 0.06), sec.fillOpacity]);
+    map.setPaintProperty('section-fill', 'fill-opacity', ['case', ['get', 'selected'], Math.min(1, sec.fillOpacity * 2 + 0.06), shade ? sec.fillOpacity : 0]);
     map.setPaintProperty('section-line', 'line-width', ['case', ['get', 'selected'], sec.width + 1, sec.width]);
     map.setPaintProperty('section-line', 'line-dasharray', dashFor(sec.pattern, 'section'));
     map.setLayoutProperty('section-line', 'line-cap', cap(sec.pattern));
     map.setPaintProperty('section-line', 'line-opacity', ['case', ['get', 'selected'], 1, sec.lineOpacity]);
-  }, [settings.propertyLook, settings.sectionLook, readyTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings.propertyLook, settings.sectionLook, layers.shading, readyTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Area shading and borders, as set in Settings. A selected one stays easy to see.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
     const look = areaLook(settings);
-    map.setPaintProperty('area-fill', 'fill-opacity', ['case', ['get', 'selected'], Math.min(1, Math.max(0.5, look.fillOpacity + 0.2)), look.fillOpacity]);
+    map.setPaintProperty('area-fill', 'fill-opacity', ['case', ['get', 'selected'], Math.min(1, Math.max(0.5, look.fillOpacity + 0.2)), layers.shading !== false ? look.fillOpacity : 0]);
     map.setPaintProperty('area-line', 'line-opacity', ['case', ['get', 'selected'], 1, look.lineOpacity]);
-  }, [settings.areaLook, readyTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings.areaLook, layers.shading, readyTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Point markers (stands, cameras, ...) as draggable HTML pins.
   useEffect(() => {

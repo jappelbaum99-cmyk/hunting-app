@@ -74,12 +74,14 @@ const LOGO_URL = `${import.meta.env.BASE_URL}logo.svg`;
 // The sidebar's width in pixels: the default, and how narrow or wide it can be dragged.
 export const SIDEBAR_WIDTH = { default: 300, min: 260, max: 640 };
 
-// The sidebar lists folded shut on this PC, by title.
-const FOLDED_LISTS_KEY = 'hunting-hub-folded-lists';
+// The sidebar lists opened on this PC, by title. Everything starts folded shut.
+const OPEN_LISTS_KEY = 'hunting-hub-open-lists';
+// Every fold in the sidebar, for working out which are shut.
+const FOLDS = ['Map Elements', 'Import/Export', 'Hunting Locations', 'Properties', 'Sections', 'Areas', 'Other Pins', 'Trails', 'Map Images'];
 
-function loadFolded(): string[] {
+function loadOpen(): string[] {
   try {
-    const list = JSON.parse(localStorage.getItem(FOLDED_LISTS_KEY) ?? '[]') as unknown;
+    const list = JSON.parse(localStorage.getItem(OPEN_LISTS_KEY) ?? '[]') as unknown;
     return Array.isArray(list) ? list.filter((t): t is string => typeof t === 'string') : [];
   } catch {
     return [];
@@ -91,14 +93,15 @@ const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(
 export function Sidebar(props: SidebarProps) {
   const { properties, areas, markers, overlays, selection, dataPath, onPick, onShowDataFolder } = props;
   const [query, setQuery] = useState('');
-  const [folded, setFolded] = useState(loadFolded);
+  const [openLists, setOpenLists] = useState(loadOpen);
+  const folded = FOLDS.filter((t) => !openLists.includes(t));
   const MAP_ELEMENTS = 'Map Elements';
   const IMPORT_EXPORT = 'Import/Export';
   const fold = (title: string) => {
-    const next = folded.includes(title) ? folded.filter((t) => t !== title) : [...folded, title];
-    setFolded(next);
+    const next = openLists.includes(title) ? openLists.filter((t) => t !== title) : [...openLists, title];
+    setOpenLists(next);
     try {
-      localStorage.setItem(FOLDED_LISTS_KEY, JSON.stringify(next));
+      localStorage.setItem(OPEN_LISTS_KEY, JSON.stringify(next));
     } catch {
       // Only a convenience; the lists still work.
     }
@@ -191,7 +194,7 @@ export function Sidebar(props: SidebarProps) {
           </div>
         )}
 
-        {/* The tool cards, evenly spaced, with Summary first. */}
+        {/* The tool cards, evenly spaced: Property Summary, then the Action Board. */}
         {needle === '' && (
           <div className="sidebar-cards">
             <button className="forecast-card summary-card" onClick={props.onOpenSummary}>
@@ -199,14 +202,26 @@ export function Sidebar(props: SidebarProps) {
                 <Icon name="chart" size={20} />
               </span>
               <span className="forecast-card-text">
-                <span className="row-title">Summary</span>
+                <span className="row-title">Property Summary</span>
                 <span className="row-detail">{props.summaryTeaser}</span>
               </span>
               <span className="chevron" aria-hidden>
                 ›
               </span>
             </button>
-            <button className="forecast-card camera-card" onClick={props.onOpenCameras}>
+            <button className="forecast-card summary-card" onClick={props.onOpenBoard}>
+              <span className="forecast-card-icon" aria-hidden>
+                <Icon name="clipboard" size={20} />
+              </span>
+              <span className="forecast-card-text">
+                <span className="row-title">Action Board</span>
+                <span className="row-detail">{props.boardTeaser}</span>
+              </span>
+              <span className="chevron" aria-hidden>
+                ›
+              </span>
+            </button>
+            <button className="forecast-card summary-card camera-card" onClick={props.onOpenCameras}>
               <span className="forecast-card-icon" aria-hidden>
                 <Icon name="camera" size={20} />
               </span>
@@ -218,7 +233,7 @@ export function Sidebar(props: SidebarProps) {
                 ›
               </span>
             </button>
-            <button className="forecast-card" onClick={props.onOpenForecast}>
+            <button className="forecast-card summary-card" onClick={props.onOpenForecast}>
               <span className="forecast-card-icon" aria-hidden>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                   <path d="M3 8h11a3 3 0 1 0-3-3" />
@@ -244,18 +259,6 @@ export function Sidebar(props: SidebarProps) {
                   {props.huntLive && <span className="live-dot" title="In the stand now" />}
                   {props.huntTeaser}
                 </span>
-              </span>
-              <span className="chevron" aria-hidden>
-                ›
-              </span>
-            </button>
-            <button className="forecast-card summary-card" onClick={props.onOpenBoard}>
-              <span className="forecast-card-icon" aria-hidden>
-                <Icon name="clipboard" size={20} />
-              </span>
-              <span className="forecast-card-text">
-                <span className="row-title">Action Board</span>
-                <span className="row-detail">{props.boardTeaser}</span>
               </span>
               <span className="chevron" aria-hidden>
                 ›
@@ -601,9 +604,10 @@ function ResizeHandle(props: { width: number; onResize(width: number): void; onR
 }
 
 // The Join the Camp section: how to join from a phone (web address and camp code),
-// plus walks and pins waiting to be added. Opens by itself when something new arrives.
+// plus walks and pins waiting to be added. Starts folded (its count says what's new).
 function PhoneDrop(props: { camp: CampLink | null; campError: string | null; newCount: number; onOpenSettings(): void; children: ReactNode }) {
-  const [open, setOpen] = useState(props.newCount > 0);
+  // Starts folded; opens by itself when something new comes in while the hub is open.
+  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const seen = useRef(props.newCount);
   useEffect(() => {
