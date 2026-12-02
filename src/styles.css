@@ -7335,3 +7335,134 @@ button.log-hunt.active {
 .edit-tip .link-button {
   margin-left: 8px;
 }
+
+/* Shapes stacked under a click: pick which one. */
+.stack-picker {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  gap: 2px;
+  width: 220px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--glass-strong);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-panel);
+}
+
+.stack-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stack-picker-head .icon {
+  width: 22px;
+  height: 22px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.stack-picker-row {
+  display: grid;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+}
+
+.stack-picker-row:hover {
+  background: var(--fill);
+}
+
+.stack-picker-row.on {
+  background: rgba(240, 138, 36, 0.18);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.stack-picker-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.stack-picker-row .muted {
+  font-size: 11px;
+}
+
+.stack-picker-hint {
+  padding: 2px 6px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* A newer version: a slim bar centered along the bottom of the map. */
+.update-bar {
+  position: absolute;
+  bottom: var(--gap);
+  left: calc(var(--sidebar-width) + var(--gap) * 2);
+  right: calc(var(--gap) + 56px);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: fit-content;
+  max-width: calc(100% - var(--sidebar-width) - var(--gap) * 3 - 56px);
+  margin-inline: auto;
+  padding: 8px 8px 8px 14px;
+  border-radius: 999px;
+  background: var(--glass-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--accent);
+  box-shadow: var(--shadow-panel);
+  font-size: 13px;
+}
+
+.update-bar-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.update-bar-text {
+  font-weight: 600;
+}
+
+.update-bar progress {
+  width: 120px;
+  height: 6px;
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.update-bar progress::-webkit-progress-bar {
+  background: var(--fill-hover);
+}
+
+.update-bar progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.update-bar button.primary {
+  padding: 5px 14px;
+  border-radius: 999px;
+}
+
+.update-bar-close {
+  width: 28px;
+  height: 28px;
+  font-size: 18px;
+  line-height: 1;
+}

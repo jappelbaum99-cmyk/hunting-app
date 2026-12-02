@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 
 import { Compass } from '@/components/Compass';
 import type { StandRating } from '@/lib/standRating';
-import { areasToFeatures, boundsOf, closestOnLine, offsetPosition, propertiesToFeatures } from '@/lib/geo';
+import { acresOf, areasToFeatures, boundsOf, closestOnLine, formatAcres, offsetPosition, propertiesToFeatures } from '@/lib/geo';
 import { findSnap, type Snap } from '@/lib/snap';
 import { areaLook, areaTypeInfo, dashFor, LABEL_KINDS, markerStyle, outlineLook, propertyColor } from '@/lib/styles';
 import {
@@ -874,6 +874,9 @@ export function MapView(props: MapViewProps) {
   // Latest props for map event handlers, which are bound once.
   const latest = useRef(props);
   latest.current = props;
+  // Overlapping shapes under the last click, listed by it to switch between.
+  const [stack, setStack] = useState<{ x: number; y: number; items: StackItem[] } | null>(null);
+  const lastStackClick = useRef<{ x: number; y: number } | null>(null);
 
   useImperativeHandle(ref, () => ({
     fitTo(geometry, rightInset = DETAIL_PANEL_INSET) {
@@ -998,11 +1001,37 @@ export function MapView(props: MapViewProps) {
         onSelect({ kind: 'trail', id: trail.properties.id as string });
         return;
       }
+      // Shapes stacked under the click: areas (smallest first, the one usually
+      // meant), then sections. The first is picked; the rest are listed by the
+      // click to switch to, and clicking the same spot again steps through them.
       const hits = map.queryRenderedFeatures(event.point, { layers: ['area-fill', 'section-fill'] });
-      const hit = hits.find((h) => h.layer.id === 'area-fill') ?? hits[0];
-      const id = hit?.properties?.id as string | undefined;
-      onSelect(id ? { kind: hit.layer.id === 'area-fill' ? 'area' : 'section', id } : null);
+      const items: StackItem[] = [];
+      for (const h of hits) {
+        const id = h.properties?.id as string | undefined;
+        const kind = h.layer.id === 'area-fill' ? ('area' as const) : ('section' as const);
+        if (!id || items.some((x) => x.id === id)) continue;
+        const record = kind === 'area' ? latest.current.areas.find((a) => a.id === id) : latest.current.sections.find((x) => x.id === id);
+        if (!record) continue;
+        items.push({ kind, id, name: record.name || (kind === 'area' ? 'Area' : 'Section'), acres: acresOf(record.geometry) });
+      }
+      items.sort((a, b) => (a.kind === b.kind ? a.acres - b.acres : a.kind === 'area' ? -1 : 1));
+      if (items.length === 0) {
+        setStack(null);
+        onSelect(null);
+        return;
+      }
+      const last = lastStackClick.current;
+      const again = last && Math.hypot(last.x - event.point.x, last.y - event.point.y) < 8 && items.length > 1;
+      const current = latest.current.selection;
+      const at = again && current ? items.findIndex((x) => x.kind === current.kind && x.id === current.id) : -1;
+      const pick = items[at >= 0 ? (at + 1) % items.length : 0];
+      lastStackClick.current = { x: event.point.x, y: event.point.y };
+      setStack(items.length > 1 ? { x: event.point.x, y: event.point.y, items } : null);
+      onSelect({ kind: pick.kind, id: pick.id });
     });
+
+    // Dragging the map puts the "Shapes here" list away.
+    map.on('dragstart', () => setStack(null));
 
     map.on('mousemove', (event) => {
       if (latest.current.interaction !== 'draw') return;
@@ -1667,6 +1696,28 @@ export function MapView(props: MapViewProps) {
 
   return (
     <div ref={containerRef} className="map">
+      {stack && interaction === 'browse' && selection && stack.items.some((x) => x.kind === selection.kind && x.id === selection.id) && (
+        <div className="stack-picker" style={{ left: Math.min(stack.x + 14, (containerRef.current?.clientWidth ?? 9999) - 230), top: stack.y + 10 }} role="menu" aria-label="Shapes here">
+          <div className="stack-picker-head">
+            <span>Shapes here</span>
+            <button className="icon" onClick={() => setStack(null)} aria-label="Close">
+              ×
+            </button>
+          </div>
+          {stack.items.map((x) => {
+            const on = selection.kind === x.kind && selection.id === x.id;
+            return (
+              <button key={x.id} role="menuitem" className={`stack-picker-row${on ? ' on' : ''}`} onClick={() => latest.current.onSelect({ kind: x.kind, id: x.id })}>
+                <span className="stack-picker-name">{x.name}</span>
+                <span className="muted">
+                  {x.kind === 'area' ? 'Area' : 'Section'} · {formatAcres(x.acres)}
+                </span>
+              </button>
+            );
+          })}
+          <span className="stack-picker-hint">Click the same spot again for the next one.</span>
+        </div>
+      )}
       {compassHost &&
         createPortal(
           <Compass
@@ -1682,6 +1733,14 @@ export function MapView(props: MapViewProps) {
 
 interface HtmlItem {
   at: [number, number];
+}
+
+// One of the shapes stacked under a click.
+interface StackItem {
+  kind: 'area' | 'section';
+  id: string;
+  name: string;
+  acres: number;
 }
 
 // Adds, updates and removes maplibre HTML markers to match `wanted`.

@@ -67,23 +67,49 @@ function statusText(status: UpdateStatus): string | null {
   return null;
 }
 
-// "Version X is ready" banner on the map. Later hides it until the hub is reopened.
-export function UpdateBanner({ updater }: { updater: Updater }) {
+// A slim bar along the bottom of the map when a newer version is out: Update
+// downloads it (with its progress in the bar), then Restart now installs it.
+// The × puts the bar away until the hub is opened again. It steps aside while
+// drawing or editing, where the edit bar sits.
+export function UpdateBanner({ updater, hidden = false }: { updater: Updater; hidden?: boolean }) {
   const { info, status } = updater;
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
-  if (!info?.available || hiddenFor === info.latest) return null;
+  if (!info?.available || hiddenFor === info.latest || hidden) return null;
+  const text =
+    status.state === 'downloading'
+      ? `Downloading Fenceline ${info.latest}, ${status.percent}%. You can keep working.`
+      : status.state === 'ready'
+        ? `Fenceline ${info.latest} is downloaded. Restart to finish; your maps and photos stay put.`
+        : status.state === 'error'
+          ? "The update didn't finish downloading. Check the internet and try again."
+          : `Fenceline ${info.latest} is available (you have ${info.current}).`;
   return (
-    <div className="update-banner" role="status">
-      <div className="update-text">
-        <strong>Fenceline {info.latest} is ready</strong>
-        <span>{statusText(status) ?? `You have ${info.current}. Your maps and photos stay put.`}</span>
-        {status.state === 'downloading' && <progress value={status.percent} max={100} />}
-      </div>
-      <div className="update-actions">
-        <UpdateButtons status={status} />
-        <button onClick={() => void window.hub?.openReleaseNotes()}>What's new</button>
-        <button onClick={() => setHiddenFor(info.latest)}>Later</button>
-      </div>
+    <div className="update-bar" role="status">
+      <span className="update-bar-dot" aria-hidden />
+      <span className="update-bar-text">{text}</span>
+      {status.state === 'downloading' && <progress value={status.percent} max={100} aria-label="Download progress" />}
+      {status.state === 'ready' ? (
+        <button className="primary" onClick={() => void window.hub?.installUpdate()}>
+          Restart now
+        </button>
+      ) : status.state === 'error' ? (
+        <>
+          <button className="primary" onClick={() => void window.hub?.downloadUpdate()}>
+            Try again
+          </button>
+          <button onClick={() => void window.hub?.downloadUpdateInBrowser()}>Use the browser</button>
+        </>
+      ) : status.state === 'downloading' ? null : (
+        <button className="primary" onClick={() => void window.hub?.downloadUpdate()}>
+          Update
+        </button>
+      )}
+      <button className="link-button" onClick={() => void window.hub?.openReleaseNotes()}>
+        What&apos;s new
+      </button>
+      <button className="icon update-bar-close" onClick={() => setHiddenFor(info.latest)} aria-label="Hide until the hub is opened again" title="Hide until the hub is opened again">
+        ×
+      </button>
     </div>
   );
 }

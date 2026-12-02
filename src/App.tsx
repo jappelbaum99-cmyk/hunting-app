@@ -2536,7 +2536,7 @@ export function App() {
             </div>
           </div>
         )}
-        <UpdateBanner updater={update} />
+        <UpdateBanner updater={update} hidden={mode.kind !== 'browse'} />
         {(notice || hub.saveError) && (
           <div className={`toast${hub.saveError ? ' error' : ''}`}>{hub.saveError ? `Save failed: ${hub.saveError}` : notice}</div>
         )}
