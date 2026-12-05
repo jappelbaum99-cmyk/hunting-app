@@ -5,6 +5,9 @@ import { Icon } from '@/components/Icon';
 import { acresOf, formatAcres } from '@/lib/geo';
 import {
   BROWSE_ADVICE,
+  goalOf,
+  plantingWarnings,
+  soilReport,
   browseLevel,
   browseShare,
   cageChecks,
@@ -17,12 +20,18 @@ import {
   suggestCrops,
   SUN_LABELS,
   TREND_LABELS,
+  type Equipment,
+  type Ground,
+  type HuntSeason,
+  type Purpose,
   type Suggestion,
   type Sun,
   type TrendKey,
 } from '@/lib/foodPlots';
-import { formatPlotDate, todayDate } from '@/lib/plotLog';
-import type { BrowseCage, CageCheck, MapArea } from '@/types/models';
+import { formatPlotDate, saveEntry, todayDate } from '@/lib/plotLog';
+import { healthChecks, plotSteps, scheduleFromPlan, SOIL_HEALTH, yearPlan, type PlanOptions, type PlanStep } from '@/lib/plotPlan';
+import { MONTH_NAMES } from '@/lib/schedules';
+import type { BrowseCage, CageCheck, MapArea, PlotGoal, SoilHealthCheck } from '@/types/models';
 
 interface Props {
   plots: MapArea[];
@@ -30,6 +39,10 @@ interface Props {
   onSaveArea(area: MapArea): void;
   onAddTask(text: string): void;
   onShowOnMap(area: MapArea): void;
+  // Opens Soil Tests to add results.
+  onOpenSoilTests(): void;
+  // Plots with a stand close by (their purpose is guessed as Hunting).
+  nearStandIds: string[];
   onClose(): void;
 }
 
@@ -76,9 +89,10 @@ export function FoodPlotWindow(props: Props) {
   );
 }
 
-function PlotDetail({ plot, onSaveArea, onAddTask, onShowOnMap }: { plot: MapArea } & Props) {
+function PlotDetail({ plot, onSaveArea, onAddTask, onShowOnMap, onOpenSoilTests, nearStandIds }: { plot: MapArea } & Props) {
   const acres = acresOf(plot.geometry);
   const test = latestTest(plot);
+  const opts = { nearStand: nearStandIds.includes(plot.id) };
   return (
     <div className="plot-detail">
       <div className="plot-detail-head">
@@ -92,29 +106,317 @@ function PlotDetail({ plot, onSaveArea, onAddTask, onShowOnMap }: { plot: MapAre
         </div>
         <button onClick={() => onShowOnMap(plot)}>Show on map</button>
       </div>
-      <label className="plot-sun">
-        <span>Sun</span>
-        <select value={plot.sun ?? ''} onChange={(e) => onSaveArea({ ...plot, sun: (e.target.value || null) as Sun | null })}>
-          <option value="">Not set</option>
-          {(Object.keys(SUN_LABELS) as Sun[]).map((s) => (
-            <option key={s} value={s}>
-              {SUN_LABELS[s]}
-            </option>
-          ))}
-        </select>
-        <span className="hint">How many hours of direct sun the plot gets; timber edges shade small plots.</span>
-      </label>
-
-      <WhatToPlant plot={plot} onAddTask={onAddTask} />
+      <GoalCard plot={plot} onSaveArea={onSaveArea} nearStand={opts.nearStand} />
+      <PlanCard plot={plot} onSaveArea={onSaveArea} onAddTask={onAddTask} onOpenSoilTests={onOpenSoilTests} opts={opts} />
+      <SoilReportCard plot={plot} onOpenSoilTests={onOpenSoilTests} />
+      <YearCard plot={plot} onSaveArea={onSaveArea} opts={opts} />
+      <WhatToPlant plot={plot} onAddTask={onAddTask} opts={opts} />
       <RotationCard plot={plot} />
       <SoilTrends plot={plot} />
+      <HealthChecks plot={plot} onSaveArea={onSaveArea} />
       <Cages plot={plot} onSaveArea={onSaveArea} />
     </div>
   );
 }
 
-function WhatToPlant({ plot, onAddTask }: { plot: MapArea; onAddTask(text: string): void }) {
-  const all = suggestCrops(plot, plot.sun ?? null);
+// The plan: steps in order, each done, next or later, from what the plot knows.
+function PlanCard({
+  plot,
+  onSaveArea,
+  onAddTask,
+  onOpenSoilTests,
+  opts,
+}: {
+  plot: MapArea;
+  onSaveArea(a: MapArea): void;
+  onAddTask(text: string): void;
+  onOpenSoilTests(): void;
+  opts: PlanOptions;
+}) {
+  const steps = plotSteps(plot, plot.sun ?? null, Date.now(), opts);
+  const nextId = steps.find((s) => s.state === 'now')?.id ?? null;
+  const [open, setOpen] = useState<string | null>(nextId);
+  const [added, setAdded] = useState<string[]>([]);
+  const log = (step: PlanStep, action: 'limed' | 'fertilized' | 'planted') => {
+    const what = action === 'planted' ? (step.status.split(': ').slice(1).join(': ') || 'Planted') : null;
+    onSaveArea(saveEntry(plot, { id: crypto.randomUUID(), action, what, date: todayDate(), notes: null, createdAt: new Date().toISOString(), deletedAt: null }));
+  };
+  return (
+    <section className="plot-card">
+      <h3>Plan</h3>
+      <p className="hint">What to do, in order. It reads the soil tests and the plot log, so adding results or logging work moves it along.</p>
+      <ol className="plan-steps">
+        {steps.map((step, i) => {
+          const isOpen = open === step.id;
+          const isNext = step.id === nextId;
+          return (
+            <li key={step.id} className={`plan-step ${step.state}${isNext ? ' next' : ''}`}>
+              <button className="plan-step-head" onClick={() => setOpen(isOpen ? null : step.id)} aria-expanded={isOpen}>
+                <span className="plan-step-num" aria-hidden>
+                  {step.state === 'done' ? '✓' : i + 1}
+                </span>
+                <span className="plan-step-text">
+                  <strong>
+                    {step.title}
+                    {isNext && <span className="plan-next-tag">Do this next</span>}
+                  </strong>
+                  <span className="muted">{step.status}</span>
+                </span>
+              </button>
+              {isOpen && (
+                <div className="plan-step-body">
+                  <p>{step.why}</p>
+                  <ul>
+                    {step.how.map((h) => (
+                      <li key={h}>{h}</li>
+                    ))}
+                  </ul>
+                  <div className="plan-step-actions">
+                    {step.action === 'soil_test' && (
+                      <button className="primary" onClick={onOpenSoilTests}>
+                        Add soil test results
+                      </button>
+                    )}
+                    {step.action === 'health' && (
+                      <button className="primary" onClick={() => document.getElementById('health-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                        Log a soil health check
+                      </button>
+                    )}
+                    {step.state === 'now' && (step.action === 'log_limed' || step.action === 'log_fertilized' || step.action === 'log_planted') && (
+                      <button className="primary" onClick={() => log(step, step.action === 'log_limed' ? 'limed' : step.action === 'log_fertilized' ? 'fertilized' : 'planted')}>
+                        Log it done today
+                      </button>
+                    )}
+                    {step.boardText && step.state !== 'done' && (
+                      <button
+                        disabled={added.includes(step.id)}
+                        onClick={() => {
+                          onAddTask(step.boardText!);
+                          setAdded([...added, step.id]);
+                        }}
+                      >
+                        {added.includes(step.id) ? 'On the Action Board' : 'Add to Action Board'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+// The year, month by month, and adding it to the plot's schedules (cards come
+// up on the Action Board ahead of each window).
+function YearCard({ plot, onSaveArea, opts }: { plot: MapArea; onSaveArea(a: MapArea): void; opts: PlanOptions }) {
+  const tasks = yearPlan(plot, Date.now(), opts);
+  const fresh = scheduleFromPlan(plot, tasks);
+  const [done, setDone] = useState(false);
+  const months = (m: [number, number]) => (m[0] === m[1] ? MONTH_NAMES[m[0] - 1] : `${MONTH_NAMES[m[0] - 1]}–${MONTH_NAMES[m[1] - 1]}`);
+  return (
+    <section className="plot-card">
+      <h3>This year</h3>
+      <p className="hint">A soil-health year shaped by the plot&apos;s goal, ground and soil: no tilling or spraying, the ground covered and something growing every month, and mixes instead of one crop.</p>
+      <ol className="year-plan">
+        {tasks.map((t) => (
+          <li key={t.title}>
+            <span className="year-months">{months(t.months)}</span>
+            <span>
+              <strong>{t.title}</strong>
+              <span className="muted"> {t.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="plan-step-actions">
+        <button
+          className="primary"
+          disabled={fresh.length === 0 || done}
+          onClick={() => {
+            onSaveArea({ ...plot, schedules: [...(plot.schedules ?? []), ...fresh] });
+            setDone(true);
+          }}
+        >
+          {fresh.length === 0 || done ? 'In the schedules' : `Add to schedules (${fresh.length})`}
+        </button>
+        <span className="hint">Cards then come up on the Action Board ahead of each window.</span>
+      </div>
+      <details className="soil-health">
+        <summary>Why this way: the five soil-health principles</summary>
+        <ul>
+          {SOIL_HEALTH.map((p) => (
+            <li key={p.title}>
+              <strong>{p.title}.</strong> {p.text}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
+// Plot goal: what it's for, when it's hunted, the equipment, the ground and the sun.
+function GoalCard({ plot, onSaveArea, nearStand }: { plot: MapArea; onSaveArea(a: MapArea): void; nearStand: boolean }) {
+  const goal = goalOf(plot, nearStand);
+  const set = (patch: Partial<PlotGoal>) => onSaveArea({ ...plot, goal: { ...(plot.goal ?? {}), ...patch } });
+  const pick = <T extends string>(label: string, value: T | null, options: [T, string][], onPick: (v: T | null) => void, hint?: string) => (
+    <label className="goal-row">
+      <span>{label}</span>
+      <select value={value ?? ''} onChange={(e) => onPick((e.target.value || null) as T | null)}>
+        <option value="">Not set</option>
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+      {hint && <span className="hint">{hint}</span>}
+    </label>
+  );
+  return (
+    <section className="plot-card goal-card">
+      <h3>Plot goal</h3>
+      <div className="goal-grid">
+        {pick<Purpose>('Purpose', goal.purpose, [['hunting', 'Hunting plot (near a stand)'], ['feeding', 'Feeding plot (year-round nutrition)']], (v) => set({ purpose: v }), goal.guessed ? 'Guessed: a stand is close by.' : undefined)}
+        {pick<HuntSeason>('Season you hunt it', goal.season, [['early', 'Early bow season'], ['rut', 'The rut'], ['late', 'Late season'], ['all', 'All season']], (v) => set({ season: v }))}
+        {pick<Equipment>('Equipment', goal.equipment, [['broadcast', 'ATV and broadcast spreader'], ['drill', 'Tractor and drill or planter']], (v) => set({ equipment: v }))}
+        {pick<Ground>('Ground', goal.ground, [['wet', 'Wet (stays soggy in spring)'], ['normal', 'Normal'], ['dry', 'Dry or sandy'], ['rocky', 'Rocky or shallow']], (v) => set({ ground: v }))}
+        {pick<Sun>('Sun', plot.sun ?? null, (Object.keys(SUN_LABELS) as Sun[]).map((x) => [x, SUN_LABELS[x]] as [Sun, string]), (v) => onSaveArea({ ...plot, sun: v }))}
+      </div>
+      <p className="hint">The plan, the year and What to plant here all go by these, with the soil test, the plot&apos;s size and the browse cage.</p>
+    </section>
+  );
+}
+
+// The soil test in plain words: each number rated, and the biggest problem.
+function SoilReportCard({ plot, onOpenSoilTests }: { plot: MapArea; onOpenSoilTests(): void }) {
+  const report = soilReport(latestTest(plot));
+  return (
+    <section className="plot-card">
+      <h3>Soil report card</h3>
+      {!report ? (
+        <p className="hint">
+          No soil test yet. <button className="link-button" onClick={onOpenSoilTests}>Add results</button> and each number shows here with what it means.
+        </p>
+      ) : (
+        <>
+          <table className="activity-table soil-report">
+            <tbody>
+              {report.rows.map((r) => (
+                <tr key={r.key}>
+                  <th>{r.label}</th>
+                  <td>{r.value}</td>
+                  <td>
+                    <span className={`rating rating-${r.rating}`}>{r.rating === 'fair' ? 'Fair' : r.rating === 'good' ? 'Good' : r.rating === 'low' ? 'Low' : 'High'}</span>
+                  </td>
+                  <td>{r.meaning}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {report.limiting ? (
+            <p className="soil-limiting">
+              <strong>Biggest problem: {report.limiting.key === 'ph' ? 'pH' : report.limiting.label.toLowerCase()}.</strong> {report.limiting.meaning}
+              {report.needsBuilding && ' The soil is poor enough that a season of soil builders comes first (see the Plan).'}
+            </p>
+          ) : (
+            <p className="soil-limiting">Nothing is low: the soil can grow almost anything that fits your goal.</p>
+          )}
+          <p className="hint">Rules of thumb for food plots; phosphorus and potassium in lb/acre (ppm × 2). Missing numbers weren&apos;t entered from the lab report.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+// Yearly soil health checks: slake, infiltration, earthworms.
+function HealthChecks({ plot, onSaveArea }: { plot: MapArea; onSaveArea(a: MapArea): void }) {
+  const checks = healthChecks(plot);
+  const blank = { date: todayDate(), slake: '' as '' | 'holds' | 'some' | 'falls', minutes: '', worms: '', notes: '' };
+  const [draft, setDraft] = useState(blank);
+  const ok = draft.date && (draft.slake || draft.minutes !== '' || draft.worms !== '');
+  const save = () => {
+    if (!ok) return;
+    const check: SoilHealthCheck = {
+      id: crypto.randomUUID(),
+      date: draft.date,
+      slake: draft.slake || null,
+      infiltrationMin: draft.minutes === '' ? null : Number(draft.minutes),
+      worms: draft.worms === '' ? null : Math.round(Number(draft.worms)),
+      notes: draft.notes.trim() || null,
+      createdAt: new Date().toISOString(),
+      deletedAt: null,
+    };
+    onSaveArea({ ...plot, healthChecks: [...(plot.healthChecks ?? []), check] });
+    setDraft(blank);
+  };
+  const slakeWord = { holds: 'Holds together', some: 'Crumbles some', falls: 'Falls apart' };
+  const tone = (c: SoilHealthCheck, k: 'slake' | 'min' | 'worms') =>
+    k === 'slake' ? (c.slake === 'holds' ? 'good' : c.slake === 'some' ? 'fair' : 'low') : k === 'min' ? (c.infiltrationMin! <= 10 ? 'good' : c.infiltrationMin! <= 30 ? 'fair' : 'low') : c.worms! >= 10 ? 'good' : c.worms! >= 5 ? 'fair' : 'low';
+  return (
+    <section className="plot-card" id="health-checks">
+      <h3>Soil health checks</h3>
+      <p className="hint">Once a year, in spring when the soil is moist: a slake test, how fast an inch of water soaks in, and earthworms in a shovelful. Better each year means the soil is coming alive.</p>
+      {checks.length > 0 && (
+        <table className="activity-table">
+          <thead>
+            <tr>
+              <th>Checked</th>
+              <th>Slake</th>
+              <th>Water soaks in</th>
+              <th>Earthworms</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {checks.map((c) => (
+              <tr key={c.id} title={c.notes ?? undefined}>
+                <td>{formatPlotDate(c.date)}</td>
+                <td>{c.slake ? <span className={`rating rating-${tone(c, 'slake')}`}>{slakeWord[c.slake]}</span> : '–'}</td>
+                <td>{c.infiltrationMin != null ? <span className={`rating rating-${tone(c, 'min')}`}>{c.infiltrationMin} min</span> : '–'}</td>
+                <td>{c.worms != null ? <span className={`rating rating-${tone(c, 'worms')}`}>{c.worms}</span> : '–'}</td>
+                <td>
+                  <button className="icon" aria-label="Remove this check" onClick={() => onSaveArea({ ...plot, healthChecks: (plot.healthChecks ?? []).map((x) => (x.id === c.id ? { ...x, deletedAt: new Date().toISOString() } : x)) })}>
+                    <Icon name="close" size={12} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="cage-form">
+        <input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} aria-label="Date checked" />
+        <select value={draft.slake} onChange={(e) => setDraft({ ...draft, slake: e.target.value as typeof draft.slake })} aria-label="Slake test">
+          <option value="">Slake test…</option>
+          <option value="holds">Holds together</option>
+          <option value="some">Crumbles some</option>
+          <option value="falls">Falls apart</option>
+        </select>
+        <label>
+          <span>Soaks in</span>
+          <input type="number" min={0} step={1} inputMode="numeric" placeholder="min" value={draft.minutes} onChange={(e) => setDraft({ ...draft, minutes: e.target.value })} />
+        </label>
+        <label>
+          <span>Worms</span>
+          <input type="number" min={0} step={1} inputMode="numeric" placeholder="#" value={draft.worms} onChange={(e) => setDraft({ ...draft, worms: e.target.value })} />
+        </label>
+        <input type="text" placeholder="Notes (optional)" value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
+        <button disabled={!ok} onClick={save}>
+          Save check
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function WhatToPlant({ plot, onAddTask, opts }: { plot: MapArea; onAddTask(text: string): void; opts: PlanOptions }) {
+  const everything = suggestCrops(plot, plot.sun ?? null, Date.now(), opts);
+  const all = everything.filter((s) => s.crop.group !== 'screen');
+  const screens = everything.filter((s) => s.crop.group === 'screen');
   const [added, setAdded] = useState<string[]>([]);
   const group = (timing: Suggestion['timing'], title: string, hint: string) => {
     const list = all.filter((s) => s.timing === timing).slice(0, 4);
@@ -131,7 +433,10 @@ function WhatToPlant({ plot, onAddTask }: { plot: MapArea; onAddTask(text: strin
             return (
               <div key={s.crop.id} className={`plant-card${poor ? ' poor' : ''}`}>
                 <div className="plant-card-head">
-                  <strong>{s.crop.name}</strong>
+                  <strong>
+                    {s.crop.name}
+                    {s.builder && <span className="plant-builder">Soil builder</span>}
+                  </strong>
                   <span className="muted">{s.window}</span>
                 </div>
                 <p className="plant-why">{s.crop.why}</p>
@@ -140,9 +445,11 @@ function WhatToPlant({ plot, onAddTask }: { plot: MapArea; onAddTask(text: strin
                   {timing === 'now' && s.closesIn != null ? ` · ${s.closesIn} day${s.closesIn === 1 ? '' : 's'} left` : ''}
                   {timing !== 'now' && s.opensIn ? ` · opens in ${s.opensIn} days` : ''}
                 </p>
-                <ul className="plant-notes">
-                  {s.notes.map((n) => (
-                    <li key={n}>{n}</li>
+                <ul className="plant-checks">
+                  {s.checks.map((c) => (
+                    <li key={c.text} className={`check-${c.tone}`}>
+                      <span aria-hidden>{c.tone === 'ok' ? '✓' : c.tone === 'warn' ? '⚠' : '✗'}</span> {c.text}
+                    </li>
                   ))}
                 </ul>
                 <button
@@ -166,13 +473,26 @@ function WhatToPlant({ plot, onAddTask }: { plot: MapArea; onAddTask(text: strin
     <section className="plot-card">
       <h3>What to plant here</h3>
       <p className="hint">
-        From the time of year, the plot&apos;s soil pH (newest soil test), sun, size and what was planted before. Missouri rules of thumb from the University of Missouri and
-        Missouri Department of Conservation food plot guides; a soil test with the crop named on it beats them. Rates are for broadcasting; drilling takes less.
+        Every crop is checked against the soil test (pH, phosphorus, potassium, organic matter, texture), the plot (sun, size, ground), your goal (purpose, season,
+        equipment), browse pressure from the cage, and what was planted before: ✓ fits, ⚠ a caution, ✗ a problem. Missouri rules of thumb from the University of Missouri and
+        Missouri Department of Conservation food plot guides. Rates are for broadcasting; drilling takes less.
       </p>
       {!all.some((s) => s.timing === 'now') && <p className="plant-none">Nothing is in its planting window right now.</p>}
       {group('now', 'Plant now', 'in its window today')}
       {group('soon', 'Coming up', 'in the next three months')}
       {group('later', 'Later this year', '')}
+      {screens.length > 0 && (
+        <details className="plant-screens">
+          <summary>Screens and cover crops (not deer food)</summary>
+          <ul>
+            {screens.map((sc) => (
+              <li key={sc.crop.id}>
+                <strong>{sc.crop.name}</strong> <span className="muted">{sc.window}</span> · {sc.crop.why}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }
@@ -188,6 +508,11 @@ function RotationCard({ plot }: { plot: MapArea }) {
           Last planted: <strong>{rotation.last.what}</strong> on {formatPlotDate(rotation.last.date)}
         </p>
       )}
+      {plantingWarnings(rotation.last?.what ?? null).map((w) => (
+        <p key={w} className="soil-limiting">
+          {w}
+        </p>
+      ))}
       <ul className="plot-advice">
         {rotation.advice.map((a) => (
           <li key={a}>{a}</li>

@@ -2358,9 +2358,14 @@ export function App() {
         {foodPlotWindow && (
           <FoodPlotWindow
             plots={foodPlots}
+            nearStandIds={foodPlots.filter((p) => hub.markers.some((m) => isStandMarker(m) && !m.deletedAt && standNearPlot(m, p))).map((p) => p.id)}
             initialId={foodPlotWindow.initialId}
             onSaveArea={hub.saveArea}
             onAddTask={(text) => addWorkCard(text, null)}
+            onOpenSoilTests={() => {
+              setFoodPlotWindow(null);
+              setSoilWindow({ initial: { kind: 'new' } });
+            }}
             onShowOnMap={(area) => {
               setFoodPlotWindow(null);
               setSelection({ kind: 'area', id: area.id });
@@ -2804,6 +2809,25 @@ export function App() {
       />
     );
   }
+}
+
+// A stand within about 150 yards (137 m) of a plot: inside it, or near one of its corners or edges.
+function standNearPlot(stand: MapMarker, plot: MapArea): boolean {
+  if (booleanIntersects({ type: 'Point', coordinates: [stand.lng, stand.lat] }, plot.geometry)) return true;
+  const kx = 111_320 * Math.cos((stand.lat * Math.PI) / 180);
+  const rings = plot.geometry.type === 'Polygon' ? plot.geometry.coordinates : plot.geometry.coordinates.flat();
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length - 1; i++) {
+      const [a, b] = [ring[i], ring[i + 1]];
+      const ax = (a[0] - stand.lng) * kx, ay = (a[1] - stand.lat) * 110_540;
+      const bx = (b[0] - stand.lng) * kx, by = (b[1] - stand.lat) * 110_540;
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
+      if (Math.hypot(ax + t * dx, ay + t * dy) <= 137) return true;
+    }
+  }
+  return false;
 }
 
 function combinedBounds(geometries: AreaGeometry[]): AreaGeometry {

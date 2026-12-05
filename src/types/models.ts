@@ -253,6 +253,32 @@ export interface MapArea extends Syncable {
   // Food plots: how much sun it gets (for what to plant), and its browse cages.
   sun?: 'full' | 'partial' | 'shade' | null;
   cages?: BrowseCage[];
+  // Food plots: what it's for, when it's hunted, the equipment and the ground.
+  goal?: PlotGoal;
+  // Food plots: yearly soil health checks (slake, infiltration, earthworms).
+  healthChecks?: SoilHealthCheck[];
+}
+
+export interface PlotGoal {
+  purpose?: 'hunting' | 'feeding' | null;
+  season?: 'early' | 'rut' | 'late' | 'all' | null;
+  equipment?: 'broadcast' | 'drill' | null;
+  ground?: 'wet' | 'normal' | 'dry' | 'rocky' | null;
+}
+
+// A quick field check of how alive the soil is.
+export interface SoilHealthCheck {
+  id: string;
+  date: string;
+  // A dry clump dropped in water: holds together, crumbles some, or falls apart.
+  slake: 'holds' | 'some' | 'falls' | null;
+  // Minutes for an inch of water to soak in.
+  infiltrationMin: number | null;
+  // Earthworms in a shovelful (about a foot square, a foot deep).
+  worms: number | null;
+  notes: string | null;
+  createdAt: string;
+  deletedAt: string | null;
 }
 
 // A browse (exclusion) cage in a food plot: it keeps deer off a small patch, and

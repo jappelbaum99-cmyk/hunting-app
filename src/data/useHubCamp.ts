@@ -67,10 +67,22 @@ export function useHubCamp(
       const changes: CampStand[] = [
         // Sent again only when something about it changed. With partners, another
         // hub may have published a newer version than this one has heard about.
-        ...stands.filter((s) => {
-          const pub = published.get(s.id);
-          return !pub || s.updatedAt > pub.updatedAt || (s.updatedAt === pub.updatedAt && ((pub.place ?? null) !== (s.place ?? null) || (pub.deletedAt ?? null) !== (s.deletedAt ?? null)));
-        }),
+        ...stands
+          .filter((s) => {
+            const pub = published.get(s.id);
+            return !pub || s.updatedAt > pub.updatedAt || (s.updatedAt === pub.updatedAt && ((pub.place ?? null) !== (s.place ?? null) || (pub.deletedAt ?? null) !== (s.deletedAt ?? null)));
+          }),
+        // A stand the hub has but the camp holds as deleted (or, with no partners,
+        // holds differently) under a newer time, as when it was cleared while
+        // briefly missing from the list: sent again, stamped now so it wins.
+        ...stands
+          .filter((s) => {
+            const pub = published.get(s.id);
+            if (!pub || s.deletedAt || s.updatedAt > pub.updatedAt) return false;
+            if (pub.deletedAt) return true;
+            return !camp.sharing && (pub.name !== s.name || pub.lat !== s.lat || pub.lng !== s.lng || pub.goodWinds.join() !== s.goodWinds.join());
+          })
+          .map((s) => ({ ...s, updatedAt: now })),
         // A stand this hub hasn't got could just be a partner's new one, so only a lone hub clears them.
         ...(camp.sharing ? [] : [...published.values()].filter((s) => !s.deletedAt && !wanted.has(s.id)).map((s) => ({ ...s, deletedAt: now, updatedAt: now }))),
       ];

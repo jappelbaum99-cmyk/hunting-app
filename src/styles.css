@@ -7466,3 +7466,262 @@ button.log-hunt.active {
   font-size: 18px;
   line-height: 1;
 }
+
+/* Food Plots › Plan: numbered steps, done / next / later. */
+.plan-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-step {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.plan-step.next {
+  border-color: var(--accent);
+  background: rgba(240, 138, 36, 0.1);
+}
+
+.plan-step.later {
+  opacity: 0.7;
+}
+
+.plan-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.plan-step-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--fill-hover);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.plan-step.done .plan-step-num {
+  background: rgba(52, 199, 89, 0.3);
+}
+
+.plan-step.next .plan-step-num {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.plan-step-text {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.plan-next-tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.plan-step-body {
+  display: grid;
+  gap: 6px;
+  padding: 0 14px 12px 46px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.plan-step-body p,
+.plan-step-body ul {
+  margin: 0;
+}
+
+.plan-step-body ul {
+  padding-left: 16px;
+}
+
+.plan-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.plan-step-actions .hint {
+  margin: 0;
+}
+
+.year-plan {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.year-plan li {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.year-plan li:last-child {
+  border-bottom: none;
+}
+
+.year-months {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.soil-health summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.soil-health ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Food Plots › Plot goal, soil report card, crop checks, health checks. */
+.goal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px 14px;
+}
+
+.goal-row {
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+}
+
+.goal-row > span:first-child {
+  color: var(--muted);
+}
+
+.goal-row .hint {
+  margin: 0;
+  font-size: 11px;
+}
+
+.soil-report th {
+  width: 120px;
+}
+
+.soil-report td:nth-child(2) {
+  white-space: nowrap;
+}
+
+.rating {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rating-good {
+  background: rgba(52, 199, 89, 0.2);
+}
+
+.rating-fair {
+  background: rgba(255, 204, 0, 0.2);
+}
+
+.rating-low {
+  background: rgba(255, 69, 58, 0.22);
+}
+
+.rating-high {
+  background: rgba(111, 183, 255, 0.2);
+}
+
+.soil-limiting {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(240, 138, 36, 0.12);
+  font-size: 13px;
+}
+
+.plant-checks {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.plant-checks .check-ok span {
+  color: #34c759;
+}
+
+.plant-checks .check-warn {
+  color: var(--muted);
+}
+
+.plant-checks .check-warn span {
+  color: #ffcc00;
+}
+
+.plant-checks .check-bad span {
+  color: #ff453a;
+}
+
+.plant-builder {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(52, 199, 89, 0.2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.plant-screens summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.plant-screens ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.planting-warn {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 69, 58, 0.15);
+  font-size: 12px;
+}

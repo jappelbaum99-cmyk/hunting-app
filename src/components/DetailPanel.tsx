@@ -6,6 +6,7 @@ import { PlansField } from '@/components/PlanEditor';
 import { SchedulesField } from '@/components/SchedulesField';
 import { SoilTestsField } from '@/components/SoilTestsField';
 
+import { plantingWarnings } from '@/lib/foodPlots';
 import { FOOD_PLOT_CROPS, isPlotType, pinTypeInfo, type PinTypeView } from '@/lib/featureTypes';
 import { acresOf, formatAcres, formatLatLng } from '@/lib/geo';
 import { controlPointErrorsFeet } from '@/lib/georef';
@@ -381,6 +382,11 @@ function PlotLog({ record, onChange }: { record: MapArea; onChange(a: MapArea): 
                   <option key={crop} value={crop} />
                 ))}
               </datalist>
+              {plantingWarnings(draft.what).map((w) => (
+                <p key={w} className="field-warn planting-warn">
+                  {w}
+                </p>
+              ))}
             </>
           )}
           <textarea rows={2} placeholder="Notes, like seed rate or how it went" value={draft.notes} onChange={(e) => set({ notes: e.target.value })} aria-label="Entry notes" />
