@@ -24,7 +24,7 @@ import type {
 
 const SAVE_DELAY_MS = 400;
 
-type Collection = 'properties' | 'markers' | 'areas' | 'overlays' | 'sections' | 'plans' | 'reports' | 'fieldPins' | 'trails' | 'fieldTracks' | 'photos' | 'actionItems';
+export type Collection = 'properties' | 'markers' | 'areas' | 'overlays' | 'sections' | 'plans' | 'reports' | 'fieldPins' | 'trails' | 'fieldTracks' | 'photos' | 'actionItems';
 
 interface HubDataValue {
   loaded: boolean;
@@ -84,6 +84,8 @@ interface HubDataValue {
   deletePlan(id: string): void;
   deleteReport(id: string): void;
   deleteTrail(id: string): void;
+  // Brings back a deleted record (Settings › Recently deleted).
+  restoreRecord(collection: Collection, id: string): void;
 }
 
 const HubDataContext = createContext<HubDataValue | null>(null);
@@ -256,7 +258,17 @@ export function HubDataProvider({ children }: { children: ReactNode }) {
           ...current,
           properties: current.properties.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: nowIso() } : p)),
         })),
-      saveMarker: (m) => save('markers', m),
+      // A trail camera saved somewhere new keeps where it was, so its earlier
+      // photos stay placed where they were taken.
+      saveMarker: (m) =>
+        update((current) => {
+          const before = current.markers.find((x) => x.id === m.id);
+          const moved = before && m.type === 'camera' && before.type === 'camera' && Math.hypot((before.lat - m.lat) * 110_540, (before.lng - m.lng) * 88_000) > 3;
+          const record = moved
+            ? { ...m, locations: [...(m.locations ?? []), { lat: before.lat, lng: before.lng, photoPlace: before.photoPlace ?? null, until: nowIso() }] }
+            : m;
+          return { ...current, markers: upsert(current.markers, { ...record, updatedAt: nowIso() }) };
+        }),
       saveArea: (a) => save('areas', a),
       saveOverlay: (o) => save('overlays', o),
       saveSection: (s) => save('sections', s),
@@ -290,6 +302,11 @@ export function HubDataProvider({ children }: { children: ReactNode }) {
       deletePlan: (id) => remove('plans', id),
       deleteReport: (id) => remove('reports', id),
       deleteTrail: (id) => remove('trails', id),
+      restoreRecord: (collection, id) =>
+        update((current) => ({
+          ...current,
+          [collection]: (current[collection] as { id: string; deletedAt: string | null }[]).map((r) => (r.id === id ? { ...r, deletedAt: null, updatedAt: nowIso() } : r)),
+        })),
     };
   }, [data, loadError, saveError, save, remove, update]);
 

@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "dist": "vite build && electron-builder --win --publish never",
     "icon": "electron scripts/make-icon.cjs",
-    "build:site": "node scripts/build-site.mjs"
+    "build:site": "node scripts/build-site.mjs",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@tmcw/togeojson": "^7.1.3",
@@ -34,7 +35,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5"
+    "vite": "^8.3.5",
+    "vitest": "^5.1.2"
   },
   "description": "Map, plan and log hunts on your property.",
   "author": "JohnA",

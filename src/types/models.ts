@@ -76,6 +76,17 @@ export interface MapMarker extends Syncable {
   // Trail cameras: the section or area its photos are filed under, picked by
   // hand. Missing or null: wherever the pin sits.
   photoPlace?: PhotoPlace | null;
+  // Trail cameras: where it was before it was moved, oldest first, each until
+  // the moment it moved. Photos are placed by where the camera was when taken.
+  locations?: CameraLocation[];
+}
+
+// A spot a trail camera used to be, until a time (ISO).
+export interface CameraLocation {
+  lat: number;
+  lng: number;
+  photoPlace: PhotoPlace | null;
+  until: string;
 }
 
 export type MarkerShape = 'circle' | 'square' | 'diamond' | 'triangle' | 'pin';
@@ -139,6 +150,9 @@ export interface HubSettings {
   camp?: CampLink | null;
   // Folder where trail camera photos are kept (desktop app).
   photoLibrary?: string | null;
+  // Clear the image files of doe-only photos this many days after review (the
+  // tags stay). Missing: on, 7 days. 0: off.
+  doeImageDays?: number;
   // Pin types left off the map, like 'camera' or 'rub'.
   hiddenPinTypes?: string[];
   // The local rut's peak breeding date, 'MM-DD', for the deer activity score (Missouri: about Nov 15).
@@ -731,6 +745,13 @@ export interface CameraPhoto extends Syncable {
   notes: string | null;
   // The import it came in with.
   batchId: string;
+  // When it was first tagged or marked (reviewed), ISO.
+  reviewedAt?: string | null;
+  // When its image file was cleared (sent to the Recycle Bin) after review,
+  // keeping what was tagged; ISO. Doe-only photos are cleared a week after review.
+  imageCleared?: string | null;
+  // Kept for good: never cleared.
+  keep?: boolean;
 }
 
 export interface HubData {

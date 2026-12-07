@@ -177,3 +177,149 @@ export function activityOf(visits: Visit[]): Activity {
     bucks,
   };
 }
+
+// ---------- Bucks ----------
+
+// The hunting season a time falls in, named by the year it starts (Aug to Jul).
+export function seasonOf(time: number): number {
+  const d = new Date(time);
+  return d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1;
+}
+
+export interface BuckProfile {
+  name: string;
+  visits: number;
+  daylight: number;
+  first: number;
+  last: number;
+  seasons: number[];
+  // Visits by hour of the day and by month (0-11).
+  hours: number[];
+  months: number[];
+  // Places he's been seen, most first, with visit counts.
+  places: { place: PhotoPlace; visits: number }[];
+  // The two-hour stretch he shows up most.
+  peakHours: [number, number] | null;
+  // His newest photo with an image still on disk.
+  photoId: string | null;
+}
+
+export interface BuckSummary {
+  buckVisits: number;
+  namedVisits: number;
+  unnamedVisits: number;
+  daylightShare: number | null;
+  // Bucks and does seen over all visits (each visit's most in one photo), for the ratio.
+  bucksSeen: number;
+  doesSeen: number;
+  weeks: { start: number; visits: number }[];
+  peakWeek: number | null;
+  hours: number[];
+  places: { place: PhotoPlace; visits: number; daylight: number | null; named: string[] }[];
+  profiles: BuckProfile[];
+}
+
+function weekOf(time: number): number {
+  const d = new Date(time);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+}
+
+// Everything about the bucks in these photos: in general, and each named one.
+export function buckSummary(photos: CameraPhoto[], placeOf: (p: CameraPhoto) => PhotoPlace, spotOf: (cameraId: string) => [number, number] | null): BuckSummary {
+  const visits = visitsFrom(photos, placeOf, spotOf);
+  const buckVisits = visits.filter(hasBuck);
+  const day = (v: Visit) => !!v.dayPart && v.dayPart !== 'night';
+  const known = buckVisits.filter((v) => v.dayPart);
+
+  const byWeek = new Map<number, number>();
+  for (const v of buckVisits) byWeek.set(weekOf(v.start), (byWeek.get(weekOf(v.start)) ?? 0) + 1);
+  const weeks: { start: number; visits: number }[] = [];
+  if (buckVisits.length) {
+    const first = weekOf(buckVisits[0].start);
+    const last = weekOf(buckVisits[buckVisits.length - 1].start);
+    for (let d = new Date(first); d.getTime() <= last; d.setDate(d.getDate() + 7)) weeks.push({ start: weekOf(d.getTime()), visits: byWeek.get(weekOf(d.getTime())) ?? 0 });
+  }
+  const peak = weeks.reduce<{ start: number; visits: number } | null>((best, w) => (!best || w.visits > best.visits ? w : best), null);
+
+  const hours = Array.from({ length: 24 }, () => 0);
+  for (const v of buckVisits) hours[new Date(v.start).getHours()] += 1;
+
+  const placeKey = (p: PhotoPlace) => `${p.propertyId ?? ''}|${p.sectionId ?? ''}|${p.areaId ?? ''}`;
+  const placeMap = new Map<string, { place: PhotoPlace; visits: number; day: number; known: number; named: Set<string> }>();
+  for (const v of buckVisits) {
+    const row = placeMap.get(placeKey(v.place)) ?? { place: v.place, visits: 0, day: 0, known: 0, named: new Set<string>() };
+    row.visits += 1;
+    if (v.dayPart) {
+      row.known += 1;
+      if (day(v)) row.day += 1;
+    }
+    v.bucks.forEach((b) => row.named.add(b));
+    placeMap.set(placeKey(v.place), row);
+  }
+
+  // Each named buck.
+  const names = [...new Set(buckVisits.flatMap((v) => v.bucks))];
+  const profiles: BuckProfile[] = names.map((name) => {
+    const his = buckVisits.filter((v) => v.bucks.includes(name));
+    const h = Array.from({ length: 24 }, () => 0);
+    const m = Array.from({ length: 12 }, () => 0);
+    const pl = new Map<string, { place: PhotoPlace; visits: number }>();
+    for (const v of his) {
+      h[new Date(v.start).getHours()] += 1;
+      m[new Date(v.start).getMonth()] += 1;
+      const row = pl.get(placeKey(v.place)) ?? { place: v.place, visits: 0 };
+      row.visits += 1;
+      pl.set(placeKey(v.place), row);
+    }
+    let peakHours: [number, number] | null = null;
+    let best = 0;
+    for (let i = 0; i < 24; i++) {
+      const two = h[i] + h[(i + 1) % 24];
+      if (two > best) {
+        best = two;
+        peakHours = [i, (i + 2) % 24];
+      }
+    }
+    const withImage = photos
+      .filter((p) => !p.imageCleared && tallyOf(p).some((t) => t.buckName === name))
+      .sort((a, b) => b.takenAt.localeCompare(a.takenAt))[0];
+    return {
+      name,
+      visits: his.length,
+      daylight: his.filter(day).length,
+      first: his[0].start,
+      last: his[his.length - 1].start,
+      seasons: [...new Set(his.map((v) => seasonOf(v.start)))].sort(),
+      hours: h,
+      months: m,
+      places: [...pl.values()].sort((a, b) => b.visits - a.visits),
+      peakHours,
+      photoId: withImage?.id ?? null,
+    };
+  });
+
+  let bucksSeen = 0;
+  let doesSeen = 0;
+  for (const v of visits) {
+    bucksSeen += Math.max(v.counts.buck ?? 0, v.bucks.length);
+    doesSeen += v.counts.doe ?? 0;
+  }
+
+  return {
+    buckVisits: buckVisits.length,
+    namedVisits: buckVisits.filter((v) => v.bucks.length).length,
+    unnamedVisits: buckVisits.filter((v) => !v.bucks.length).length,
+    daylightShare: known.length ? known.filter(day).length / known.length : null,
+    bucksSeen,
+    doesSeen,
+    weeks,
+    peakWeek: peak && peak.visits > 0 ? peak.start : null,
+    hours,
+    places: [...placeMap.values()]
+      .map((r) => ({ place: r.place, visits: r.visits, daylight: r.known ? r.day / r.known : null, named: [...r.named].sort() }))
+      .sort((a, b) => b.visits - a.visits),
+    profiles: profiles.sort((a, b) => b.last - a.last || b.visits - a.visits),
+  };
+}

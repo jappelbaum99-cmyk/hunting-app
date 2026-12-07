@@ -7,6 +7,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { autoUpdater } = require('electron-updater');
 const detector = require('./detector.cjs');
+const { createBackups } = require('./backups.cjs');
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -18,7 +19,12 @@ function dataFile() {
   return path.join(dataDir(), 'hub-data.json');
 }
 
+// While a backup is being restored, saves from the open window (which still
+// holds the old data) are ignored until it reloads and reads the restored file.
+let restoring = false;
+
 async function loadData() {
+  restoring = false;
   try {
     return await fs.readFile(dataFile(), 'utf8');
   } catch (error) {
@@ -39,6 +45,7 @@ async function backupData() {
 // and keeps the previous version as a .bak.
 async function saveData(_event, json) {
   if (typeof json !== 'string') throw new Error('saveData expects a JSON string');
+  if (restoring) return;
   JSON.parse(json);
   await fs.mkdir(dataDir(), { recursive: true });
   const file = dataFile();
@@ -48,6 +55,32 @@ async function saveData(_event, json) {
     if (error.code !== 'ENOENT') throw error;
   });
   await fs.rename(temp, file);
+}
+
+const backups = createBackups({ dataDir, dataFile });
+
+async function pickBackupFolder(event) {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Where should backups of the hub be kept? (a USB drive or second drive is best)',
+    properties: ['openDirectory', 'createDirectory'],
+    defaultPath: await backups.folder(),
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  return backups.setFolder(result.filePaths[0]);
+}
+
+async function restoreBackup(event, name) {
+  restoring = true;
+  try {
+    await backups.restore(name);
+  } catch (error) {
+    restoring = false;
+    throw error;
+  }
+  // The window reads the restored data fresh.
+  event.sender.reload();
+  return true;
 }
 
 // Map images (e.g. county parcel screenshots) live next to the data file.
@@ -414,6 +447,20 @@ app.whenReady().then(() => {
   ipcMain.handle('hub:loadData', loadData);
   ipcMain.handle('hub:saveData', saveData);
   ipcMain.handle('hub:backupData', backupData);
+  ipcMain.handle('hub:listBackups', () => backups.list());
+  ipcMain.handle('hub:backupNow', () => backups.backupNow('manual'));
+  ipcMain.handle('hub:restoreBackup', restoreBackup);
+  ipcMain.handle('hub:backupFolder', () => backups.folder());
+  ipcMain.handle('hub:pickBackupFolder', pickBackupFolder);
+  ipcMain.handle('hub:resetBackupFolder', () => backups.setFolder(null));
+  ipcMain.handle('hub:openBackupFolder', async () => {
+    const dir = await backups.folder();
+    await fs.mkdir(dir, { recursive: true });
+    return shell.openPath(dir);
+  });
+  // A backup once a day: now if the last is a day old, then checked every few hours.
+  setTimeout(() => void backups.dailyIfDue().catch((e) => console.error('Backup failed', e)), 20_000);
+  setInterval(() => void backups.dailyIfDue().catch((e) => console.error('Backup failed', e)), 6 * 60 * 60 * 1000);
   ipcMain.handle('hub:dataPath', () => dataFile());
   ipcMain.handle('hub:saveImage', saveImage);
   ipcMain.handle('hub:loadImage', loadImage);

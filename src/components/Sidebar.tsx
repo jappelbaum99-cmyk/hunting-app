@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { isHuntingSpot, pinTypeInfo } from '@/lib/featureTypes';
 import { AreaBadge } from '@/components/AreaBadge';
 import { Icon } from '@/components/Icon';
-import { areaTypeInfo, markerStyle, propertyColor } from '@/lib/styles';
+import { areaTypeInfo, areaTypeList, markerStyle, propertyColor, type AreaTypeView } from '@/lib/styles';
 import { acresOf, formatAcres } from '@/lib/geo';
 import { FIELD_PAGE_URL } from '@/lib/site';
 import { CampQr } from '@/components/CampQr';
@@ -89,6 +89,23 @@ function loadOpen(): string[] {
 }
 
 const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name, undefined, { numeric: true });
+
+// Areas grouped by type, in the order the types are listed in Settings; any
+// with a type that was removed from Settings come last under their own label.
+export function areaGroups(areas: MapArea[], settings: HubSettings): { type: AreaTypeView; items: MapArea[] }[] {
+  const types = areaTypeList(settings);
+  const groups = types.map((type) => ({ type, items: areas.filter((a) => a.type === type.id) }));
+  for (const a of areas) {
+    if (types.some((t) => t.id === a.type)) continue;
+    let group = groups.find((g) => g.type.id === a.type);
+    if (!group) {
+      group = { type: areaTypeInfo(a.type, settings), items: [] };
+      groups.push(group);
+    }
+    group.items.push(a);
+  }
+  return groups.filter((g) => g.items.length > 0);
+}
 
 export function Sidebar(props: SidebarProps) {
   const { properties, areas, markers, overlays, selection, dataPath, onPick, onShowDataFolder } = props;
@@ -418,16 +435,24 @@ export function Sidebar(props: SidebarProps) {
               </Section>
 
               <Section title="Areas" folded={folded} onFold={fold} count={shownAreas.length} searching={needle !== ''} empty="Draw food plots, bedding and sanctuaries.">
-                {shownAreas.map((a) => (
-                  <Row
-                    key={a.id}
-                    selected={isSelected('area', a.id)}
-                    onClick={() => onPick({ kind: 'area', id: a.id })}
-                    swatch={<AreaBadge type={areaTypeInfo(a.type, props.settings)} />}
-                    title={a.name}
-                    detail={a.planted ? `${a.planted} · ${formatAcres(acresOf(a.geometry))}` : formatAcres(acresOf(a.geometry))}
-                  />
-                ))}
+                {/* Grouped by area type (all the bedding together), in the order the types are listed in Settings. */}
+                {areaGroups(shownAreas, props.settings).map((g) => [
+                  <li key={`head-${g.type.id}`} className="area-type-head" aria-hidden>
+                    <AreaBadge type={g.type} />
+                    <span>{g.type.label}</span>
+                    <span className="count">{g.items.length}</span>
+                  </li>,
+                  ...g.items.map((a) => (
+                    <Row
+                      key={a.id}
+                      selected={isSelected('area', a.id)}
+                      onClick={() => onPick({ kind: 'area', id: a.id })}
+                      swatch={<AreaBadge type={areaTypeInfo(a.type, props.settings)} />}
+                      title={a.name}
+                      detail={a.planted ? `${a.planted} · ${formatAcres(acresOf(a.geometry))}` : formatAcres(acresOf(a.geometry))}
+                    />
+                  )),
+                ])}
               </Section>
 
               <Section title="Other Pins" folded={folded} onFold={fold} count={otherPins.length} searching={needle !== ''} empty="Cameras, scrapes, rubs, water and parking.">

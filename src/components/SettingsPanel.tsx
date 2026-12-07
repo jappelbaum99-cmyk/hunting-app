@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { AreaBadge } from '@/components/AreaBadge';
+import { BackupSettings } from '@/components/BackupSettings';
+import { RecentlyDeleted } from '@/components/RecentlyDeleted';
 import { CampSettings, type CampPartners } from '@/components/CampSettings';
 import { MapLabelToggles } from '@/components/MapLabelToggles';
 import { FIELD_PAGE_URL } from '@/lib/site';
@@ -414,6 +416,25 @@ export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSe
       </section>
 
       <SavedMaps settings={settings} onChange={onChange} auto={autoOffline} />
+      <section className="sidebar-section">
+        <h2>Trail camera photos</h2>
+        <label className="goal-row doe-days">
+          <span>Clear doe-only images</span>
+          <select value={String(settings.doeImageDays ?? 7)} onChange={(e) => onChange({ ...settings, doeImageDays: Number(e.target.value) })}>
+            <option value="3">3 days after review</option>
+            <option value="7">A week after review</option>
+            <option value="14">2 weeks after review</option>
+            <option value="30">A month after review</option>
+            <option value="0">Never (keep every image)</option>
+          </select>
+        </label>
+        <p className="hint">
+          Photos tagged with only does and fawns (no buck, no named buck) have their image file sent to the Recycle Bin after this long. What you tagged (how many,
+          when, where) stays, so counts and activity don&apos;t change. Photos with a buck are always kept, and Keep this photo (in Custom…) saves any other.
+        </p>
+      </section>
+      <BackupSettings />
+      <RecentlyDeleted />
       <UpdateSettings updater={update} />
     </div>
   );

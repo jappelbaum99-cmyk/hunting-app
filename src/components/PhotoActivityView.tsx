@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { activityOf, visitsFrom } from '@/lib/photoActivity';
+import { activityOf, buckSummary, visitsFrom } from '@/lib/photoActivity';
 import type { CameraPhoto, PhotoPlace } from '@/types/models';
 
 // Trail Cameras › Activity: deer from the tagged photos in view (the Photo
@@ -280,5 +280,151 @@ function Stat({ value, label, title }: { value: number | string; label: string; 
     <span className="location-stat" title={title}>
       <strong>{value}</strong> {label}
     </span>
+  );
+}
+
+const hourName = (h: number) => (h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`);
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Trail Cameras › Bucks: bucks in general (how many, when, where, daylight,
+// rut timing) and each named buck's pattern, from the tagged photos in view.
+export function BucksView(props: {
+  photos: CameraPhoto[];
+  placeOf(photo: CameraPhoto): PhotoPlace;
+  spotOf(cameraId: string): [number, number] | null;
+  placeLabel(place: PhotoPlace): string;
+  photoUrl(photo: CameraPhoto): string;
+  onPickBuck(name: string): void;
+}) {
+  const { photos, placeOf, spotOf } = props;
+  const s = useMemo(() => buckSummary(photos, placeOf, spotOf), [photos, placeOf, spotOf]);
+  const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const pct = (n: number) => `${Math.round(n * 100)}%`;
+  if (s.buckVisits === 0) {
+    return (
+      <div className="activity">
+        <p className="camera-empty">No bucks tagged in these photos yet. Tag bucks (B, or Custom… with a named buck) and they show here.</p>
+      </div>
+    );
+  }
+  const weekMax = Math.max(1, ...s.weeks.map((w) => w.visits));
+  const hourMax = Math.max(1, ...s.hours);
+  const ratio = s.bucksSeen && s.doesSeen ? `1 : ${(s.doesSeen / s.bucksSeen).toFixed(1)}` : '–';
+  return (
+    <div className="activity bucks-view">
+      <p className="hint">Counted as visits (photos from one camera less than 30 minutes apart are one), from the Photo Locations pick and the filters on the left.</p>
+      <div className="activity-tiles">
+        <Tile value={s.buckVisits} label="Buck visits" />
+        <Tile value={s.profiles.length} label="Named bucks" />
+        <Tile value={s.daylightShare == null ? '–' : pct(s.daylightShare)} label="Buck visits in daylight" title="Daylight and dawn or dusk, by where the sun was at the camera" />
+        <Tile value={ratio} label="Bucks to does seen" title="Bucks and does counted over all visits; cameras see does more, so read it as a trend, not a census" />
+      </div>
+
+      <section className="activity-card">
+        <h3>Buck visits by week{s.peakWeek ? <span className="muted"> · most in the week of {day(s.peakWeek)}</span> : null}</h3>
+        <div className="activity-bars weeks" role="img" aria-label="Buck visits by week">
+          {s.weeks.map((w) => (
+            <span key={w.start} className="activity-bar-slot" title={`Week of ${day(w.start)}: ${w.visits} buck visit${w.visits === 1 ? '' : 's'}`}>
+              <span className={`activity-bar${w.start === s.peakWeek ? ' peak' : ''}`} style={{ height: `${(w.visits / weekMax) * 100}%` }} />
+            </span>
+          ))}
+        </div>
+        <div className="activity-axis">
+          <span>{day(s.weeks[0].start)}</span>
+          <span>{day(s.weeks[s.weeks.length - 1].start)}</span>
+        </div>
+      </section>
+
+      <section className="activity-card">
+        <h3>Buck visits by time of day</h3>
+        <div className="activity-bars hours" role="img" aria-label="Buck visits by hour">
+          {s.hours.map((n, i) => (
+            <span key={i} className="activity-bar-slot" title={`${hourName(i)}: ${n} buck visit${n === 1 ? '' : 's'}`}>
+              <span className="activity-bar" style={{ height: `${(n / hourMax) * 100}%` }} />
+            </span>
+          ))}
+        </div>
+        <div className="activity-axis">
+          <span>12a</span>
+          <span>6a</span>
+          <span>12p</span>
+          <span>6p</span>
+          <span>12a</span>
+        </div>
+      </section>
+
+      {s.profiles.length > 0 && (
+        <section className="activity-card">
+          <h3>Named bucks</h3>
+          <div className="buck-cards">
+            {s.profiles.map((b) => {
+              const photo = b.photoId ? photos.find((p) => p.id === b.photoId) : undefined;
+              const monthMax = Math.max(1, ...b.months);
+              return (
+                <article key={b.name} className="buck-card">
+                  {photo ? <img src={props.photoUrl(photo)} alt={`${b.name}, latest photo`} loading="lazy" /> : <div className="buck-noimg">No photo kept</div>}
+                  <div className="buck-body">
+                    <strong className="buck-name">{b.name}</strong>
+                    <span className="muted">
+                      {b.visits} visit{b.visits === 1 ? '' : 's'} · {b.daylight} in daylight · seen {b.seasons.map((y) => `${y}`).join(', ')}
+                    </span>
+                    <span>
+                      First {day(b.first)}, last {day(b.last)}
+                    </span>
+                    {b.peakHours && (
+                      <span>
+                        Most likely: <strong>{props.placeLabel(b.places[0].place)}</strong>, {hourName(b.peakHours[0])}–{hourName(b.peakHours[1])}
+                      </span>
+                    )}
+                    <div className="buck-months" role="img" aria-label={`${b.name} by month`}>
+                      {b.months.map((n, i) => (
+                        <span key={i} className="activity-bar-slot" title={`${MONTH_SHORT[i]}: ${n}`}>
+                          <span className="activity-bar" style={{ height: `${(n / monthMax) * 100}%` }} />
+                        </span>
+                      ))}
+                    </div>
+                    <div className="activity-axis">
+                      <span>Jan</span>
+                      <span>Jun</span>
+                      <span>Dec</span>
+                    </div>
+                    {b.places.length > 1 && (
+                      <span className="muted">Also at {b.places.slice(1, 4).map((p) => `${props.placeLabel(p.place)} (${p.visits})`).join(', ')}</span>
+                    )}
+                    <button className="link-button" onClick={() => props.onPickBuck(b.name)}>
+                      See his photos
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="activity-card">
+        <h3>Where bucks show up</h3>
+        <table className="activity-table">
+          <thead>
+            <tr>
+              <th>Location</th>
+              <th>Buck visits</th>
+              <th>Daylight</th>
+              <th>Named bucks</th>
+            </tr>
+          </thead>
+          <tbody>
+            {s.places.map((p) => (
+              <tr key={props.placeLabel(p.place)}>
+                <td>{props.placeLabel(p.place)}</td>
+                <td>{p.visits}</td>
+                <td>{p.daylight == null ? '–' : pct(p.daylight)}</td>
+                <td>{p.named.join(', ') || '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
   );
 }

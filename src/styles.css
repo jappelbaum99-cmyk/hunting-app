@@ -6687,9 +6687,9 @@ button.log-hunt.active {
   font-size: 12px;
 }
 
-/* Trail Cameras: Photos or Activity. */
+/* Trail Cameras: Photos, Activity or Bucks. */
 .view-switch {
-  grid-template-columns: repeat(2, auto);
+  grid-template-columns: repeat(3, auto);
   margin-right: auto;
 }
 
@@ -7724,4 +7724,216 @@ button.log-hunt.active {
   border-radius: 8px;
   background: rgba(255, 69, 58, 0.15);
   font-size: 12px;
+}
+
+/* Sidebar › Areas: a small heading for each area type. */
+.area-type-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.area-type-head:first-child {
+  padding-top: 4px;
+}
+
+.area-type-head .count {
+  margin-left: auto;
+  font-weight: 500;
+}
+
+/* Settings › Backups. */
+.backup-status {
+  margin: 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.backup-status.stale {
+  color: #ffb340;
+}
+
+.backup-folder {
+  display: grid;
+  gap: 2px;
+  margin: 0 8px 6px;
+  font-size: 12px;
+}
+
+.backup-folder code {
+  overflow-wrap: anywhere;
+}
+
+.backup-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 10px;
+}
+
+.backup-when {
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+}
+
+.backup-when .muted {
+  font-size: 11px;
+}
+
+.backup-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+/* Settings › Recently deleted. */
+.deleted-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+/* Trail Cameras: moving photos to another camera. */
+.move-photos {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 13px;
+}
+
+.move-photos-scope {
+  display: grid;
+  gap: 4px;
+}
+
+.move-photos-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.move-photos-target select {
+  width: auto;
+}
+
+.move-photos .hint {
+  margin: 0;
+}
+
+.camera-moves {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.camera-moves ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+/* Trail Cameras: a doe-only photo whose image was cleared (tags kept). */
+.photo-cleared {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  padding: 8px;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0 8px, rgba(255, 255, 255, 0.08) 8px 16px);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.photo-cleared.big {
+  aspect-ratio: auto;
+  max-width: 420px;
+  margin: auto;
+  padding: 24px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.keep-photo {
+  font-size: 13px;
+}
+
+.doe-days {
+  margin: 0 8px;
+}
+
+/* Trail Cameras › Bucks. */
+.activity-bar.peak {
+  background: #ffcc00;
+}
+
+.buck-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.buck-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.buck-card img,
+.buck-noimg {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #000;
+}
+
+.buck-noimg {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.buck-body {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 10px 12px 12px;
+  font-size: 13px;
+}
+
+.buck-name {
+  font-size: 16px;
+}
+
+.buck-months {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 40px;
+  margin-top: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.buck-body .link-button {
+  justify-self: start;
 }

@@ -219,3 +219,26 @@ export function compactPhoto(photo: CameraPhoto): CameraPhoto {
       : {}),
   };
 }
+
+// Doe-only photos that were reviewed before review dates were kept: they get
+// one now, so their week starts instead of their images going at once.
+export function doeOnlyUndated(photos: CameraPhoto[]): CameraPhoto[] {
+  return photos.filter((p) => !p.deletedAt && !p.imageCleared && !p.keep && !p.reviewedAt && p.status === 'animal' && tallyOf(p).some((t) => t.count > 0) && tallyOf(p).every((t) => (t.kind === 'doe' || t.kind === 'fawn') && !t.buckName));
+}
+
+// Doe-only photos (does and fawns tagged, no buck and no named buck) whose
+// image can be cleared: reviewed at least `days` ago, not kept, not cleared
+// yet. Their tags stay, so counts and activity are unchanged; bucks are never cleared.
+export const DEFAULT_DOE_IMAGE_DAYS = 7;
+export function doeOnlyToClear(photos: CameraPhoto[], days: number, now = Date.now()): CameraPhoto[] {
+  if (days <= 0) return [];
+  const cutoff = now - days * 86_400_000;
+  return photos.filter((p) => {
+    if (p.deletedAt || p.imageCleared || p.keep || p.status !== 'animal') return false;
+    const tally = tallyOf(p).filter((t) => t.count > 0);
+    if (!tally.length || tally.some((t) => (t.kind !== 'doe' && t.kind !== 'fawn') || t.buckName)) return false;
+    // Reviewed before this existed: no date yet (it gets one, starting its week).
+    if (!p.reviewedAt) return false;
+    return Date.parse(p.reviewedAt) <= cutoff;
+  });
+}

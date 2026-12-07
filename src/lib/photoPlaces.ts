@@ -46,11 +46,20 @@ function placeStillThere(places: Places, place: PhotoPlace): boolean {
   return live(places.properties, place.propertyId) && live(places.sections, place.sectionId) && live(places.areas, place.areaId);
 }
 
-// A photo's place; photos from before places were kept go by where their camera is now.
+// Where a camera's photos went at a moment: where it was then (from its
+// moves), else where it is now.
+export function cameraPlaceAt(places: Places, camera: MapMarker, time: number): PhotoPlace {
+  const was = (camera.locations ?? []).filter((l) => Date.parse(l.until) > time).sort((a, b) => a.until.localeCompare(b.until))[0];
+  return was ? cameraPlace(places, { lat: was.lat, lng: was.lng, photoPlace: was.photoPlace }) : cameraPlace(places, camera);
+}
+
+// A photo's place: the one set at import (or changed by hand), else where its
+// camera was when it was taken. Pass every camera, removed ones too, so a
+// camera that was pulled never changes where its photos count.
 export function placeOf(photo: CameraPhoto, places: Places, cameras: MapMarker[]): PhotoPlace {
   if (photo.place) return photo.place;
   const camera = cameras.find((c) => c.id === photo.cameraId);
-  return camera ? cameraPlace(places, camera) : NO_PLACE;
+  return camera ? cameraPlaceAt(places, camera, Date.parse(photo.takenAt)) : NO_PLACE;
 }
 
 export function samePlace(a: PhotoPlace, b: PhotoPlace): boolean {

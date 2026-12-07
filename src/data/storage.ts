@@ -9,6 +9,14 @@ interface HubBridge {
   backupData(): Promise<string>;
   dataPath(): Promise<string>;
   showDataFolder(): Promise<string>;
+  // Backups of the data and map images (electron/backups.cjs).
+  listBackups(): Promise<BackupInfo[]>;
+  backupNow(): Promise<string | null>;
+  restoreBackup(name: string): Promise<boolean>;
+  backupFolder(): Promise<string>;
+  pickBackupFolder(): Promise<string | null>;
+  resetBackupFolder(): Promise<string>;
+  openBackupFolder(): Promise<string>;
   saveImage(name: string, bytes: Uint8Array): Promise<void>;
   loadImage(name: string): Promise<Uint8Array>;
   // Map tile from the on-disk cache, fetched and saved first if needed.
@@ -119,4 +127,14 @@ export async function saveHubData(data: HubData): Promise<void> {
   } else {
     localStorage.setItem(LOCAL_STORAGE_KEY, json);
   }
+}
+
+// One backup in the backup folder.
+export interface BackupInfo {
+  name: string;
+  at: string;
+  bytes: number;
+  // daily, manual or before-restore.
+  kind: string;
+  counts: { stands: number; areas: number; hunts: number; photos: number } | null;
 }

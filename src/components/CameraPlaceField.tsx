@@ -43,6 +43,18 @@ export function CameraPlaceField(props: {
           </option>
         ))}
       </select>
+      {(camera.locations ?? []).length > 0 && (
+        <div className="camera-moves">
+          <span className="muted">Where it was before (its photos from then stay there):</span>
+          <ul>
+            {[...(camera.locations ?? [])].reverse().map((l) => (
+              <li key={l.until}>
+                Until {new Date(l.until).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}: {placeLabel(places, cameraPlace(places, { lat: l.lat, lng: l.lng, photoPlace: l.photoPlace }))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="hint">
         {moved
           ? `${moved} photo${moved === 1 ? '' : 's'} now filed here. Open Trail Cameras to move the files into the new folder.`
