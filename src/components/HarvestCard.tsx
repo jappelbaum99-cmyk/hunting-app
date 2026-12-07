@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { HARVEST_KIND_ORDER, HARVEST_KINDS, numberOrNull, speciesOf, WEAPONS } from '@/lib/harvests';
 import { fromDateTimeInputs, sightingLabel, toDateInput, toTimeInput } from '@/lib/reports';
@@ -35,8 +36,8 @@ export function HarvestCard(props: { harvest: Harvest; sightings: Sighting[]; on
           className="icon"
           title="Remove"
           aria-label="Remove harvest"
-          onClick={() => {
-            if (window.confirm('Remove this harvest?')) props.onRemove();
+          onClick={async () => {
+            if (await askConfirm('Remove this harvest?', { ok: 'Remove', danger: true })) props.onRemove();
           }}
         >
           <Icon name="close" size={16} />

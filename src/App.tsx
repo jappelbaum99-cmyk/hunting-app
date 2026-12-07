@@ -6,6 +6,9 @@ import { DrawBar, EditBar, LineEditBar } from '@/components/DrawBar';
 import { ForecastPanel } from '@/components/ForecastPanel';
 import { StandTestPanel, type StandTestStep } from '@/components/StandTestPanel';
 import type { Moment } from '@/lib/standTest';
+import { ConfirmHost } from '@/components/ConfirmDialog';
+import { GettingStarted } from '@/components/GettingStarted';
+import { MapMenu } from '@/components/MapMenu';
 import { LayerPanel } from '@/components/LayerPanel';
 import { PosterEditor } from '@/components/PosterEditor';
 import { SoilTestWindow, type SoilWindowPick } from '@/components/SoilTestWindow';
@@ -22,8 +25,8 @@ import { LandManagementPanel } from '@/components/LandManagementPanel';
 import { FoodPlotWindow } from '@/components/FoodPlotWindow';
 import { SummaryPanel } from '@/components/SummaryPanel';
 import { CameraView } from '@/components/CameraView';
-import { Sidebar, SIDEBAR_WIDTH } from '@/components/Sidebar';
-import { newRecordFields, useHubData } from '@/data/HubDataProvider';
+import { Sidebar, SIDEBAR_WIDTH, WIDE_SIDEBAR_WIDTH } from '@/components/Sidebar';
+import { newRecordFields, useHubData, type Collection } from '@/data/HubDataProvider';
 import { addHarvest, newHarvest } from '@/lib/harvests';
 import { useHubCamp } from '@/data/useHubCamp';
 import { usePartnerSync } from '@/data/usePartnerSync';
@@ -67,20 +70,22 @@ import { useTrailTools } from '@/app/useTrailTools';
 // Stands and blinds: the pins you hunt from.
 
 const SIDEBAR_WIDTH_KEY = 'hunting-hub-sidebar-width';
+// The width for the wide views (Hunt Forecast, Action Board), kept apart.
+const WIDE_WIDTH_KEY = 'hunting-hub-wide-sidebar-width';
 
-function loadSidebarWidth(): number {
+function loadSidebarWidth(key = SIDEBAR_WIDTH_KEY, fallback = SIDEBAR_WIDTH.default): number {
   try {
-    const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+    const saved = Number(localStorage.getItem(key));
     if (saved >= SIDEBAR_WIDTH.min && saved <= SIDEBAR_WIDTH.max) return saved;
   } catch {
     // Not saved, or storage is blocked: use the default.
   }
-  return SIDEBAR_WIDTH.default;
+  return fallback;
 }
 
-function saveSidebarWidth(width: number) {
+function saveSidebarWidth(width: number, key = SIDEBAR_WIDTH_KEY) {
   try {
-    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
+    localStorage.setItem(key, String(width));
   } catch {
     // Only a convenience.
   }
@@ -124,7 +129,8 @@ export function App() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The sidebar's width, dragged from its edge (remembered on this PC).
-  const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth);
+  const [sidebarWidth, setSidebarWidth] = useState(() => loadSidebarWidth());
+  const [wideWidth, setWideWidth] = useState(() => loadSidebarWidth(WIDE_WIDTH_KEY, WIDE_SIDEBAR_WIDTH));
   // Forecast rating groups whose stands show scent cones on the map.
   const [coneGroups, setConeGroups] = useState<StandRating[]>([]);
   // Thermal scent paths on the map (Hunt Forecast), and a tick bumped when
@@ -147,6 +153,8 @@ export function App() {
   const testing = forecastOpen ? standTest : null;
   // Settings shows in the sidebar over the lists (and over the forecast, if open).
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The Choose Map panel (map layers).
+  const [layersOpen, setLayersOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   // Land Management (soil tests and the land tools to come).
@@ -169,6 +177,29 @@ export function App() {
   const [openPlan, setOpenPlan] = useState<{ place: PlanPlace; planId: string } | null>(null);
   // Land Management › Area Plans.
   const [plansOpen, setPlansOpen] = useState(false);
+  // One sidebar view at a time: opening one closes the rest.
+  type SideView = 'summary' | 'board' | 'hunts' | 'land' | 'forecast';
+  const closeSideViews = () => {
+    setSummaryOpen(false);
+    setBoardOpen(false);
+    setLandOpen(false);
+    setPlansOpen(false);
+    setHuntsOpen(false);
+    setPickingHarvestHunt(false);
+    setForecastOpen(false);
+    setForecastTime(null);
+    setForecastSitId('now');
+  };
+  const openSideView = (view: SideView) => {
+    if (mode.kind === 'align') return;
+    closeSideViews();
+    setSettingsOpen(false);
+    if (view === 'summary') setSummaryOpen(true);
+    if (view === 'board') setBoardOpen(true);
+    if (view === 'hunts') setHuntsOpen(true);
+    if (view === 'land') setLandOpen(true);
+    if (view === 'forecast') setForecastOpen(true);
+  };
   // Report id -> weather lookup state ('loading' or an error message).
   const [weatherStatus, setWeatherStatus] = useState<Record<string, string>>({});
   // The picked sit ('now', '2026-11-02-am', ...), or null for a single picked hour.
@@ -276,11 +307,7 @@ export function App() {
   const [pickingHarvestHunt, setPickingHarvestHunt] = useState(false);
   const logHarvest = () => {
     if (mode.kind === 'align') return;
-    setForecastOpen(false);
-    setSummaryOpen(false);
-    setBoardOpen(false);
-    setLandOpen(false);
-    setHuntsOpen(true);
+    openSideView('hunts');
     setPickingHarvestHunt(true);
   };
   const addHarvestTo = (reportId: string) => {
@@ -389,17 +416,7 @@ export function App() {
     } else if (mode.kind === 'draw') {
       setDraftPoints((points) => [...points, position]);
     } else if (mode.kind === 'place') {
-      const record: MapMarker = {
-        ...newRecordFields(),
-        propertyId: propertyContaining(hub.properties, position)?.id ?? null,
-        type: mode.markerType,
-        name: cameraPinName ?? nextName(pinTypeInfo(mode.markerType, hub.settings.customPinTypes).label, hub.markers),
-        lng: position[0],
-        lat: position[1],
-        notes: null,
-        goodWinds: [],
-      };
-      hub.saveMarker(record);
+      const record = placeMarkerAt(mode.markerType, position, cameraPinName);
       cancelMode();
       if (cameraPinName) {
         // Back to the photo import with the new camera picked.
@@ -410,6 +427,25 @@ export function App() {
       }
     }
   };
+
+  // A new pin of this type at this spot, named like the others ("Stand 3").
+  const placeMarkerAt = (type: MarkerType, position: Position, name: string | null = null) => {
+    const record: MapMarker = {
+      ...newRecordFields(),
+      propertyId: propertyContaining(hub.properties, position)?.id ?? null,
+      type,
+      name: name ?? nextName(pinTypeInfo(type, hub.settings.customPinTypes).label, hub.markers),
+      lng: position[0],
+      lat: position[1],
+      notes: null,
+      goodWinds: [],
+    };
+    hub.saveMarker(record);
+    return record;
+  };
+
+  // The map's right-click menu, and where it opened.
+  const [mapMenu, setMapMenu] = useState<{ position: Position; at: { x: number; y: number } } | null>(null);
 
   const handleMarkerMoved = (id: string, position: Position) => {
     const marker = hub.markers.find((m) => m.id === id);
@@ -457,6 +493,17 @@ export function App() {
   };
 
   // Keyboard shortcuts for drawing.
+  // Escape with nothing being drawn: the selection goes first, then whatever
+  // the sidebar has open (Settings, a stand test, Area Plans, then the view).
+  const closeTopView = useRef(() => undefined as void);
+  closeTopView.current = () => {
+    if (selection) setSelection(null);
+    else if (settingsOpen) setSettingsOpen(false);
+    else if (forecastOpen && standTest) setStandTest(null);
+    else if (landOpen && plansOpen) setPlansOpen(false);
+    else closeSideViews();
+  };
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
@@ -469,7 +516,7 @@ export function App() {
           setNotice(null);
         } else if (mode.kind === 'trailPick') backToLineEdit();
         else if (mode.kind !== 'browse') cancelMode();
-        else setSelection(null);
+        else closeTopView.current();
       } else if (mode.kind === 'trailPick' && event.key === 'Enter') {
         confirmJoin();
       } else if (mode.kind === 'edit' && event.key === 'Enter') {
@@ -494,11 +541,30 @@ export function App() {
   }, [mode, cameraPinName]);
 
 
+  // A button on the message, like Undo; it shows only with the message it came with.
+  const [noticeAction, setNoticeAction] = useState<{ text: string; label: string; run(): void } | null>(null);
+  const offerUndo = (collection: Collection, id: string, name: string) => {
+    const text = `Deleted ${name || 'it'}.`;
+    setNotice(text);
+    // Undo puts it back and selects it again.
+    const kinds: Partial<Record<Collection, Selection['kind']>> = { markers: 'marker', areas: 'area', sections: 'section', trails: 'trail', properties: 'property', overlays: 'overlay', reports: 'report' };
+    const kind = kinds[collection];
+    setNoticeAction({
+      text,
+      label: 'Undo',
+      run: () => {
+        hub.restoreRecord(collection, id);
+        if (kind) setSelection({ kind, id } as Selection);
+      },
+    });
+  };
+  const hasAction = !!notice && noticeAction?.text === notice;
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 6000);
+    // Longer when there's something to press.
+    const timer = setTimeout(() => setNotice(null), hasAction ? 10000 : 6000);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, hasAction]);
 
   // Lining up a map image.
   const { alignDraft, setAlignDraft, startAlignNew, savingAlign, saveAlign, endAlign, startRealign } = useImageAlign({ setSelection, setMode, setNotice, imageUrls, mapRef, hub });
@@ -553,7 +619,7 @@ export function App() {
 
   // Stand picks for the chosen sit (or now), from each stand's good winds.
   const now = Date.now();
-  const { forecast, ratingHour, thermal, forecastSits, ratedStands, standRatings, coneStands, activity, opportunities, forecastTeaser } = standPicks({
+  const { forecast, ratingHour, thermal, forecastSits, ratedStands, standRatings, coneStands, activity, opportunities, forecastTeaser, bestSits } = standPicks({
     hub, forecastState, forecastProperty, forecastPropertyId, forecastTime, forecastSitId, forecastOpen, sitTimes, elevationTick, sitRatingCache, selection, coneGroups, cameraSummary, now,
   });
 
@@ -632,6 +698,7 @@ export function App() {
       sits={forecastSits}
       activity={activity}
       opportunities={opportunities}
+      bestSits={bestSits}
       evidence={forecast && FORECAST_USES_LOCAL_DATA ? { daylightBucks: daylightBucks(cameraSummary, forecast, now), newest: cameraSummary.newest, taggedOnly: cameraSummary.taggedOnly } : null}
       rutPeak={hub.settings.rutPeak}
       onRutPeakChange={(rutPeak) => hub.saveSettings({ ...hub.settings, rutPeak })}
@@ -701,14 +768,11 @@ export function App() {
     setNotice('Put back as they were.');
   };
   const testStand = (record: MapMarker) => {
-    setSummaryOpen(false);
-    setBoardOpen(false);
-    setLandOpen(false);
-    setForecastOpen(true);
+    openSideView('forecast');
     setSelection(null);
     testExistingStand(record);
   };
-  const openCamera = (id: string) => {
+  const openCamera = (id: string | null) => {
     setCameraFocus(id);
     setCamerasOpen(true);
   };
@@ -741,9 +805,12 @@ export function App() {
   const { editing, editColor, snapRings, sightingViews, huntSpotViews, editTitle } = mapViews({ layers, hub, mode });
   // While a line is being edited its menu at the bottom is the only one.
   const editingLine = (mode.kind === 'edit' && mode.target === 'trail') || mode.kind === 'trailPick';
+  // Hunt Forecast and the Action Board get the wider sidebar.
+  const wideView = !settingsOpen && (forecastOpen || boardOpen);
+  const shownWidth = wideView ? Math.min(wideWidth, Math.round(window.innerWidth * 0.6)) : sidebarWidth;
   const appClass = `app${selection && !editingLine ? ' has-detail' : ''}${alignDraft ? ' has-align' : ''}`;
   return (
-    <div className={appClass} style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
+    <div className={appClass} style={{ '--sidebar-width': `${shownWidth}px` } as CSSProperties}>
       <Sidebar
         properties={hub.properties}
         sections={hub.sections}
@@ -753,9 +820,10 @@ export function App() {
         newFieldTracks={hub.fieldTracks.filter((t) => t.status === 'new')}
         onFieldTrack={handleFieldTrack}
         trails={hub.trails}
-        width={sidebarWidth}
-        onResize={setSidebarWidth}
-        onResizeEnd={saveSidebarWidth}
+        width={shownWidth}
+        defaultWidth={wideView ? WIDE_SIDEBAR_WIDTH : SIDEBAR_WIDTH.default}
+        onResize={wideView ? setWideWidth : setSidebarWidth}
+        onResizeEnd={(w) => saveSidebarWidth(w, wideView ? WIDE_WIDTH_KEY : SIDEBAR_WIDTH_KEY)}
         camp={hub.settings.camp ?? null}
         campError={camp.error ?? partnerSync.error}
         campNudge={campNudge}
@@ -778,6 +846,10 @@ export function App() {
               onSendStands={sendStandsToPhone}
               update={update}
               autoOffline={autoOffline}
+              onOpenMapLayers={() => {
+                setSettingsOpen(false);
+                setLayersOpen(true);
+              }}
               campPartners={{ manager: camp.manager, uid: camp.uid, info: camp.info, counts: countShared(hub.allData ?? {}), syncError: partnerSync.error, waiting: partnerSync.waiting }}
             />
           ) : summaryOpen ? (
@@ -796,6 +868,10 @@ export function App() {
               }}
               onPickReport={(id) => setSelection({ kind: 'report', id })}
               onLogHarvest={logHarvest}
+              onDrawProperty={() => {
+                closeSideViews();
+                startMode({ kind: 'draw', target: 'property' });
+              }}
               onPickSection={(id) => {
                 setSelection({ kind: 'section', id });
                 zoomTo({ kind: 'section', id });
@@ -813,7 +889,12 @@ export function App() {
                 hub.saveActionItem({ ...newRecordFields(), kind, text, status: 'idea', lat: null, lng: null, loggedBy: hub.settings.camp?.hunter ?? null, propertyId: null, source: 'hub', markerId: null })
               }
               onChange={changeCard}
-              onDelete={deleteCard}
+              onDelete={(id) => {
+                const card = hub.actionItems.find((i) => i.id === id);
+                deleteCard(id);
+                // A skipped schedule card comes back on its own; a plain card can be put back.
+                if (card && !(card.schedule && card.status !== 'done')) offerUndo('actionItems', id, 'the card');
+              }}
               onOpenPlace={(item) => {
                 if (!item.schedule) return;
                 const next: Selection = { kind: item.schedule.placeKind, id: item.schedule.placeId };
@@ -908,54 +989,41 @@ export function App() {
           setCamerasOpen(true);
         }}
         summaryTeaser={summaryTeaser}
-        onOpenSummary={() => {
-          if (mode.kind === 'align') return;
-          setForecastOpen(false);
-          setBoardOpen(false);
-          setLandOpen(false);
-          setHuntsOpen(false);
-          setSummaryOpen(true);
-        }}
+        onOpenSummary={() => openSideView('summary')}
         boardTeaser={boardTeaser}
-        onOpenBoard={() => {
-          if (mode.kind === 'align') return;
-          setForecastOpen(false);
-          setSummaryOpen(false);
-          setLandOpen(false);
-          setHuntsOpen(false);
-          setBoardOpen(true);
-        }}
+        onOpenBoard={() => openSideView('board')}
         huntTeaser={huntTeaser}
         huntLive={hub.reports.some((r) => isLive(r))}
-        onOpenHunts={() => {
-          if (mode.kind === 'align') return;
-          setForecastOpen(false);
-          setSummaryOpen(false);
-          setBoardOpen(false);
-          setLandOpen(false);
-          setHuntsOpen(true);
-        }}
+        onOpenHunts={() => openSideView('hunts')}
         landTeaser={soilWaiting + soilDone === 0 ? 'Soil tests and area plans' : `Soil tests: ${soilTeaser}`}
-        onOpenLand={() => {
-          if (mode.kind === 'align') return;
-          setForecastOpen(false);
-          setSummaryOpen(false);
-          setBoardOpen(false);
-          setPlansOpen(false);
-          setHuntsOpen(false);
-          setLandOpen(true);
-        }}
-        onOpenForecast={() => {
-          if (mode.kind === 'align') return;
-          setForecastTime(null);
-          setForecastSitId('now');
-          setSummaryOpen(false);
-          setBoardOpen(false);
-          setLandOpen(false);
-          setHuntsOpen(false);
-          setForecastOpen(true);
-        }}
+        onOpenLand={() => openSideView('land')}
+        onOpenForecast={() => openSideView('forecast')}
         onOpenSettings={() => setSettingsOpen(!settingsOpen)}
+        shortcuts={[
+          { label: 'Hunt Forecast', words: 'wind weather stand picks best sits thermals scent', open: () => openSideView('forecast') },
+          { label: 'Test a stand spot', words: 'forecast new stand try spot', open: () => {
+            openSideView('forecast');
+            setStandTest({ step: 'spot', spot: null, route: [], standId: null });
+          } },
+          { label: 'Action Board', words: 'todo to do ideas work cards notes', open: () => openSideView('board') },
+          { label: 'Schedules', words: 'coming up board burn plant mow calendar', open: () => openSideView('board') },
+          { label: 'Trail Cameras', words: 'photos pictures sd card bucks deer tags', open: () => openCamera(null) },
+          { label: 'Hunt Log', words: 'hunts reports sits log', open: () => openSideView('hunts') },
+          { label: 'Log a harvest', words: 'kill buck doe harvest tag', open: logHarvest },
+          { label: 'Property Summary', words: 'acres totals stats overview', open: () => openSideView('summary') },
+          { label: 'Land Management', words: 'land habitat', open: () => openSideView('land') },
+          { label: 'Food Plots', words: 'plot plant crop clover seed rotation', open: () => setFoodPlotWindow({ initialId: null }) },
+          { label: 'Soil Tests', words: 'soil lime ph fertilizer sample', open: () => setSoilWindow({ initial: null }) },
+          { label: 'Area Plans', words: 'burn timber habitat plan', open: () => {
+            openSideView('land');
+            setPlansOpen(true);
+          } },
+          { label: 'Choose Map', words: 'layers map satellite topo lidar contours slope 3d labels pins esri', open: () => setLayersOpen(true) },
+          { label: 'Settings', words: 'backup backups recently deleted restore camp sync phone looks colors snapping', open: () => {
+            closeSideViews();
+            setSettingsOpen(true);
+          } },
+        ]}
         onShowDataFolder={window.hub ? () => void window.hub?.showDataFolder() : null}
         onPick={(next) => {
           if (mode.kind === 'align') return;
@@ -1017,6 +1085,7 @@ export function App() {
           draftPoints={testing?.step === 'route' ? testing.route : draftPoints}
           draftColor={testing?.step === 'route' ? STAND_TEST_DEER : draftColor}
           onMapClick={handleMapClick}
+          onMapMenu={(position, at) => setMapMenu({ position, at })}
           onSelect={setSelection}
           onMarkerMoved={handleMarkerMoved}
           onAlignMarkerMoved={(index, position) => {
@@ -1040,7 +1109,39 @@ export function App() {
             onAddImage={(file) => void startAlignNew(file)}
           />
         )}
-        <LayerPanel layers={layers} onChange={setLayers} settings={hub.settings} onChangeSettings={hub.saveSettings} />
+        {!hub.settings.gettingStartedHidden && mode.kind === 'browse' && !selection && !camerasOpen && !testing && (
+          <GettingStarted
+            onHide={() => hub.saveSettings({ ...hub.settings, gettingStartedHidden: true })}
+            steps={[
+              { id: 'property', label: 'Draw your property line', hint: 'Click each corner; or import a KML from Google Earth or onX', done: hub.properties.length > 0, onStart: () => startMode({ kind: 'draw', target: 'property' }) },
+              { id: 'stand', label: 'Add your stands', hint: 'Then click where it is on the map', done: hub.markers.some(isStandMarker), onStart: () => startMode({ kind: 'place', markerType: 'stand' }) },
+              { id: 'camp', label: 'Start the camp for family phones', hint: 'Phones send hunts and pins here on their own', done: !!hub.settings.camp, onStart: () => setSettingsOpen(true) },
+              ...(isDesktop ? [{ id: 'cameras', label: 'Bring in trail camera photos', hint: 'Point it at the folder your SD cards go into', done: hub.photos.length > 0, onStart: () => openCamera(null) }] : []),
+            ]}
+          />
+        )}
+        {mapMenu && (
+          <MapMenu
+            at={mapMenu.at}
+            position={[mapMenu.position[0], mapMenu.position[1]]}
+            pinTypes={pinTypeList(hub.settings.customPinTypes)}
+            onAddPin={(type) => {
+              const record = placeMarkerAt(type, mapMenu.position);
+              setMapMenu(null);
+              setSelection({ kind: 'marker', id: record.id });
+            }}
+            onTestSpot={() => {
+              const spot: [number, number] = [mapMenu.position[0], mapMenu.position[1]];
+              setMapMenu(null);
+              openSideView('forecast');
+              setSelection(null);
+              // The spot is placed; next comes the way deer come and go.
+              setStandTest({ step: 'route', spot, route: [], standId: null });
+            }}
+            onClose={() => setMapMenu(null)}
+          />
+        )}
+        <LayerPanel layers={layers} onChange={setLayers} settings={hub.settings} onChangeSettings={hub.saveSettings} open={layersOpen} onOpenChange={setLayersOpen} />
         {foodPlotWindow && (
           <FoodPlotWindow
             plots={foodPlots}
@@ -1230,9 +1331,24 @@ export function App() {
         )}
         <UpdateBanner updater={update} hidden={mode.kind !== 'browse'} />
         {(notice || hub.saveError) && (
-          <div className={`toast${hub.saveError ? ' error' : ''}`}>{hub.saveError ? `Save failed: ${hub.saveError}` : notice}</div>
+          <div className={`toast${hub.saveError ? ' error' : ''}`}>
+            {hub.saveError ? `Save failed: ${hub.saveError}` : notice}
+            {!hub.saveError && noticeAction && noticeAction.text === notice && (
+              <button
+                className="toast-action"
+                onClick={() => {
+                  noticeAction.run();
+                  setNoticeAction(null);
+                  setNotice(null);
+                }}
+              >
+                {noticeAction.label}
+              </button>
+            )}
+          </div>
         )}
       </main>
+      <ConfirmHost />
 
       {alignDraft ? (
         <AlignPanel
@@ -1279,6 +1395,7 @@ export function App() {
           undoCut={undoCut}
           testStand={testStand}
           openCamera={openCamera}
+          onDeleted={offerUndo}
         />
         )
       )}

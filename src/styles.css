@@ -554,8 +554,89 @@ input[type='checkbox'] {
 
 .map-tiles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 8px;
+}
+
+.map-tiles .map-tile {
+  grid-column: span 2;
+}
+
+/* Five maps: three on top, the last two centered under them. */
+.map-tiles .map-tile:nth-child(4) {
+  grid-column: 2 / span 2;
+}
+
+.layer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.layer-section h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Options that belong to the choice just above them. */
+.layer-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--fill);
+}
+
+.layer-sub .layer-row {
+  grid-template-columns: 82px 1fr;
+}
+
+/* The color swatches need the row's full width. */
+.layer-sub .contour-color-row {
+  grid-template-columns: auto 1fr;
+}
+
+.layer-info {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: help;
+}
+
+.layer-info:hover {
+  color: var(--text);
+}
+
+.slider-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.slider-value input {
+  flex: 1;
+  min-width: 0;
+}
+
+.slider-value output {
+  min-width: 34px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.layer-reset {
+  align-self: center;
+  padding: 6px 12px;
+  font-size: 12px;
 }
 
 .map-tile {
@@ -2966,9 +3047,32 @@ button.mini {
 }
 
 .layer-labels summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
+  list-style: none;
+}
+
+.layer-labels summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The same turning chevron as the sidebar sections. */
+.layer-labels summary::before {
+  content: '›';
+  display: inline-block;
+  width: 10px;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.layer-labels[open] summary::before {
+  transform: rotate(90deg);
 }
 
 .layer-labels[open] summary {
@@ -7936,4 +8040,222 @@ button.log-hunt.active {
 
 .buck-body .link-button {
   justify-self: start;
+}
+
+/* The hub's "are you sure?" box (ConfirmDialog). */
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(10, 6, 4, 0.55);
+}
+
+.confirm-box {
+  width: min(420px, 100%);
+  padding: 18px;
+  border-radius: var(--radius-panel);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow-panel);
+}
+
+.confirm-box p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Undo (or another action) on the message at the bottom of the map. */
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.toast-action {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Property Summary with no property line drawn yet. */
+.summary-empty-property {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.summary-empty-property p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.summary-empty-property button {
+  justify-self: start;
+}
+
+/* Hunt Forecast: the best sits coming up, first. */
+.best-sits ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.best-sit {
+  width: 100%;
+  border: 1px solid transparent;
+}
+
+.best-sit.active {
+  border-color: var(--accent);
+  background: var(--fill-hover);
+}
+
+/* Getting started checklist, bottom left of the map. */
+.getting-started {
+  position: absolute;
+  left: calc(var(--sidebar-width) + var(--gap) * 2);
+  bottom: 48px;
+  z-index: 5;
+  width: 300px;
+  padding: 12px 14px;
+  border-radius: var(--radius-panel);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow-panel);
+}
+
+.getting-started header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.getting-started h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.getting-started ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.getting-started li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.getting-started-check {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 6px;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.getting-started li.done .getting-started-check {
+  border-color: var(--accent);
+}
+
+.getting-started li.done .getting-started-text {
+  padding: 5px 0;
+  color: var(--muted);
+  text-decoration: line-through;
+  font-size: 13px;
+}
+
+button.getting-started-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  padding: 5px 8px;
+  background: none;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+button.getting-started-text small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.settings-pointer .hint {
+  margin: 0 0 8px;
+}
+
+.camp-settings-link {
+  display: block;
+  margin: 4px 0 8px;
+}
+
+/* The map's right-click menu. */
+.map-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 210px;
+  max-height: 70vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--glass-strong);
+  box-shadow: var(--shadow-panel);
+}
+
+.map-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  background: none;
+  text-align: left;
+  font-size: 13px;
+}
+
+.map-menu button:hover {
+  background: var(--fill-hover);
+}
+
+.map-menu .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--fill);
+}
+
+.map-menu hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }

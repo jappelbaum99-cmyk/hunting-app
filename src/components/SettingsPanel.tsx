@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
+import { askConfirm } from '@/components/ConfirmDialog';
 import { AreaBadge } from '@/components/AreaBadge';
 import { BackupSettings } from '@/components/BackupSettings';
 import { RecentlyDeleted } from '@/components/RecentlyDeleted';
 import { CampSettings, type CampPartners } from '@/components/CampSettings';
-import { MapLabelToggles } from '@/components/MapLabelToggles';
 import { FIELD_PAGE_URL } from '@/lib/site';
 import { Icon } from '@/components/Icon';
 import { UpdateSettings, type Updater } from '@/components/UpdateBanner';
@@ -36,6 +36,8 @@ interface SettingsPanelProps {
   update: Updater;
   campPartners: CampPartners;
   autoOffline: AutoOfflineStatus;
+  // Map labels live in Choose Map; this opens it.
+  onOpenMapLayers(): void;
 }
 
 // A pin drawn the same way as on the map, for previews.
@@ -73,7 +75,7 @@ function IconPicker({ type, onPick }: { type: AreaTypeView; onPick(icon: string)
   );
 }
 
-export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSendStands, update, campPartners, autoOffline }: SettingsPanelProps) {
+export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSendStands, update, campPartners, autoOffline, onOpenMapLayers }: SettingsPanelProps) {
   const setMarker = (type: MarkerType, patch: Partial<MarkerStyle>) =>
     onChange({ ...settings, markerStyles: { ...settings.markerStyles, [type]: { ...settings.markerStyles[type], ...patch } } });
   const setPinType = (id: string, patch: Partial<CustomPinType>) =>
@@ -160,9 +162,11 @@ export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSe
         <p className="hint">How long before a schedule's months a card appears on the Action Board. Set schedules on an area or section.</p>
       </section>
 
-      <SettingsGroup title="Map labels" summary={settings.hiddenLabels.length ? `${settings.hiddenLabels.length} off` : 'All on'}>
-        <MapLabelToggles settings={settings} onChange={onChange} />
-      </SettingsGroup>
+      <section className="settings-block settings-pointer">
+        <h2 className="settings-block-title">Map labels and pins</h2>
+        <p className="hint">Which names and pin types show on the map are in Choose Map, with the rest of what the map shows.</p>
+        <button onClick={onOpenMapLayers}>Open Choose Map</button>
+      </section>
 
       {/* Default looks: one box holding every look group, so it reads as a heading over them. */}
       <section className="settings-block">
@@ -232,8 +236,8 @@ export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSe
                     </label>
                     <button
                       className="link remove-type"
-                      onClick={() => {
-                        if (window.confirm(`Remove the "${label}" pin type? Pins already using it keep their look.`)) {
+                      onClick={async () => {
+                        if (await askConfirm(`Remove the "${label}" pin type? Pins already using it keep their look.`, { ok: 'Remove', danger: true })) {
                           setPinType(type, { deletedAt: new Date().toISOString() });
                         }
                       }}
@@ -352,8 +356,8 @@ export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSe
                   </label>
                   <button
                     className="link remove-type"
-                    onClick={() => {
-                      if (window.confirm(`Remove the "${type.label}" area type? Areas already using it keep their look.`)) {
+                    onClick={async () => {
+                      if (await askConfirm(`Remove the "${type.label}" area type? Areas already using it keep their look.`, { ok: 'Remove', danger: true })) {
                         setCustom(type.id, { deletedAt: new Date().toISOString() });
                       }
                     }}
@@ -405,8 +409,8 @@ export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSe
 
       <button
         className="reset-look"
-        onClick={() => {
-          if (window.confirm('Put every color, shape and size back to the defaults? Colors set on single stands and properties stay.')) {
+        onClick={async () => {
+          if (await askConfirm('Put every color, shape and size back to the defaults? Colors set on single stands and properties stay.', { ok: 'Put back' })) {
             onChange({ ...settings, markerStyles: {}, areaColors: {}, areaIcons: {}, propertyLineColor: null, propertyLook: null, sectionLook: null, areaLook: null });
           }
         }}
@@ -573,8 +577,8 @@ function SavedMaps({ settings, onChange, auto }: { settings: HubSettings; onChan
         reused instead of downloading again, and let downloaded properties work offline.
       </p>
       <button
-        onClick={() => {
-          if (!window.confirm('Delete all saved map tiles? Properties you downloaded for offline will need downloading again.')) return;
+        onClick={async () => {
+          if (!(await askConfirm('Delete all saved map tiles? Properties you downloaded for offline will need downloading again.', { ok: 'Delete', danger: true }))) return;
           void window.hub
             ?.clearTileCache()
             .then(() => window.hub?.tileCacheInfo())

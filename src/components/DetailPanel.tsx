@@ -129,7 +129,7 @@ export function DetailPanel(props: DetailPanelProps) {
 
         {(kind === 'area' || kind === 'marker' || kind === 'trail') && (
           <Field label="Property">
-            <span className="muted">{propertyName ?? 'Not inside a saved property'}</span>
+            <span className="muted">{propertyName ?? 'Outside any property line'}</span>
           </Field>
         )}
       </div>

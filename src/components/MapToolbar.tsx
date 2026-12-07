@@ -70,6 +70,12 @@ export function MapToolbar(props: MapToolbarProps) {
               <span className="menu-hint">Click each corner of the property line</span>
             </span>
           </button>
+          <button onClick={(e) => pick(e, onDrawSection)}>
+            <span className="menu-text">
+              <span>Draw section</span>
+              <span className="menu-hint">A named part of the property, like North Ridge, for burn and timber plans</span>
+            </span>
+          </button>
           <button onClick={(e) => pick(e, () => fileInput.current?.click())}>
             <span className="menu-text">
               <span>Import KML/GPX</span>
@@ -84,14 +90,6 @@ export function MapToolbar(props: MapToolbarProps) {
           </button>
         </div>
       </details>
-
-      <button
-        disabled={disabled}
-        onClick={onDrawSection}
-        title="A named unit of the property (e.g. North Ridge) you can attach burn and timber plans to"
-      >
-        Draw section
-      </button>
 
       <details className="dropdown" name="map-menu">
         <summary className={disabled ? 'disabled' : ''}>Draw area ▾</summary>

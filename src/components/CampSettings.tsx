@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { askConfirm } from '@/components/ConfirmDialog';
 import { CampQr } from '@/components/CampQr';
 import { answerPartnerRequest, CAMP_SYNC_AVAILABLE, createCamp, joinCamp, removePartner, requestPartner, type CampInfo } from '@/lib/camp';
 import type { SharedCollection } from '@/lib/partnerSync';
@@ -122,8 +123,8 @@ export function CampSettings({ camp, partners, onChange }: CampSettingsProps) {
                   </span>
                   {id !== uid && id !== info?.ownerUid && (
                     <button
-                      onClick={() => {
-                        if (window.confirm(`Remove ${info?.names[id] ?? 'this partner'} as a partner? Their hub keeps what it has but stops syncing.`)) act(() => removePartner(camp, id));
+                      onClick={async () => {
+                        if (await askConfirm(`Remove ${info?.names[id] ?? 'this partner'} as a partner? Their hub keeps what it has but stops syncing.`, { ok: 'Remove', danger: true })) act(() => removePartner(camp, id));
                       }}
                     >
                       Remove
@@ -150,8 +151,8 @@ export function CampSettings({ camp, partners, onChange }: CampSettingsProps) {
                   {partners.waiting ? 'Sending changes…' : 'Map sharing is on.'} Everything is still saved on this PC, and only changes are sent. Trail camera photos and tags and map images stay here.
                 </p>
                 <button
-                  onClick={() => {
-                    if (window.confirm('Stop sharing the map from this PC? What you already have stays, and you can turn it back on.')) onChange({ ...camp, sharing: false });
+                  onClick={async () => {
+                    if (await askConfirm('Stop sharing the map from this PC? What you already have stays, and you can turn it back on.', { ok: 'Stop', danger: true })) onChange({ ...camp, sharing: false });
                   }}
                 >
                   Stop sharing the map
@@ -183,8 +184,8 @@ export function CampSettings({ camp, partners, onChange }: CampSettingsProps) {
 
         <button
           className="camp-stop"
-          onClick={() => {
-            if (window.confirm(`Stop syncing with ${camp.name}? Hunts and pins already here stay. You can join again with the code.`)) onChange(null);
+          onClick={async () => {
+            if (await askConfirm(`Stop syncing with ${camp.name}? Hunts and pins already here stay. You can join again with the code.`, { ok: 'Stop', danger: true })) onChange(null);
           }}
         >
           Stop camp sync

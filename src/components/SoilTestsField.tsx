@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { askConfirm } from '@/components/ConfirmDialog';
 import { acresOf, formatAcres } from '@/lib/geo';
 import { formatPlotDate, removeEntry, saveEntry, todayDate } from '@/lib/plotLog';
 import { cadenceLabel } from '@/lib/schedules';
@@ -148,8 +149,8 @@ export function SoilTestsField({
     setDraft(null);
   };
 
-  const remove = (test: SoilTest) => {
-    if (!window.confirm(`Remove the soil test from ${formatPlotDate(test.date)}?`)) return;
+  const remove = async (test: SoilTest) => {
+    if (!(await askConfirm(`Remove the soil test from ${formatPlotDate(test.date)}?`, { ok: 'Remove', danger: true }))) return;
     let next = removeSoilTest(record, test.id);
     if (next.log?.some((e) => e.id === test.id)) next = removeEntry(next, test.id);
     onChange(next);
@@ -359,7 +360,7 @@ export function SoilForm({ draft, setDraft, isNew, hasRetest, addCard, setAddCar
   );
 
   return (
-    <div className="plot-form schedule-form soil-form">
+    <div className="plot-form schedule-form soil-form" data-own-escape>
       <div className="plot-fields">
         <input type="date" max={todayDate()} value={draft.date} onChange={(e) => set({ date: e.target.value })} aria-label="Date sampled" />
         <input type="text" placeholder="Lab (optional)" value={draft.lab} onChange={(e) => set({ lab: e.target.value })} aria-label="Lab" />

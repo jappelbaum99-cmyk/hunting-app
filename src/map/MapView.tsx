@@ -144,6 +144,9 @@ interface MapViewProps {
   // A second trail shown selected while choosing to join it.
   joiningTrailId: string | null;
   onMapClick(position: Position): void;
+  // A right-click (not a right-drag to tilt) on the map while browsing, with
+  // where it was on screen, for the map's own menu.
+  onMapMenu?(position: Position, point: { x: number; y: number }): void;
   onSelect(selection: Selection | null): void;
   onMarkerMoved(id: string, position: Position): void;
   onAlignMarkerMoved(index: number, position: [number, number]): void;
@@ -957,6 +960,21 @@ export function MapView(props: MapViewProps) {
       if (mode !== 'draw') return null;
       return findSnap(point, snapRings, snapPx, (lngLat) => map.project(lngLat));
     };
+
+    // Right-drag tilts and turns the map, so only a right-click that stayed put opens the menu.
+    let rightDown: { x: number; y: number } | null = null;
+    map.on('mousedown', (event) => {
+      if (event.originalEvent.button === 2) rightDown = { x: event.point.x, y: event.point.y };
+    });
+    map.on('contextmenu', (event) => {
+      const { interaction: mode, onMapMenu } = latest.current;
+      const start = rightDown;
+      rightDown = null;
+      if (mode !== 'browse' || !onMapMenu) return;
+      if (start && Math.hypot(start.x - event.point.x, start.y - event.point.y) > 4) return;
+      event.preventDefault();
+      onMapMenu([event.lngLat.lng, event.lngLat.lat], { x: event.point.x, y: event.point.y });
+    });
 
     map.on('click', (event) => {
       const { interaction: mode, onMapClick, onSelect } = latest.current;

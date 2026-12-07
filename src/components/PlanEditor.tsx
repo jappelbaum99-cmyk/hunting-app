@@ -1,6 +1,7 @@
 // Plans for a section or an area (burn, timber, habitat...): the list on the
 // place's panel, and the editor a plan opens in.
 import { useState, type ReactNode } from 'react';
+import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 
 import { burnProblem, burnWindows, PLAN_KINDS, PLAN_STATUSES, TIMBER_PRACTICES } from '@/lib/plans';
@@ -135,8 +136,8 @@ export function PlanEditor(props: PlanEditorProps) {
         <button onClick={props.onZoom}>Zoom to {props.placeLabel}</button>
         <button
           className="danger"
-          onClick={() => {
-            if (window.confirm(`Delete "${plan.title}"?`)) {
+          onClick={async () => {
+            if (await askConfirm(`Delete "${plan.title}"?`, { ok: 'Delete', danger: true })) {
               props.onDelete(plan.id);
               props.onBack();
             }

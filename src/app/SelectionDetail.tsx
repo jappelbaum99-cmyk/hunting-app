@@ -9,7 +9,7 @@ import { ReportPanel } from '@/components/ReportPanel';
 import { SectionPanel } from '@/components/SectionPanel';
 import { StandHistory } from '@/components/StandHistory';
 import { ThermalTimeline } from '@/components/ThermalTimeline';
-import { useHubData } from '@/data/HubDataProvider';
+import { useHubData, type Collection } from '@/data/HubDataProvider';
 import { pinTypeList } from '@/lib/featureTypes';
 import type { Places } from '@/lib/photoPlaces';
 import { newPlan, plansFor, type PlanPlace } from '@/lib/plans';
@@ -61,6 +61,8 @@ export interface SelectionDetailProps {
   undoCut(): void;
   testStand(stand: MapMarker): void;
   openCamera(id: string): void;
+  // After a delete, so App can offer Undo.
+  onDeleted(collection: Collection, id: string, name: string): void;
 }
 
 // The panel for whatever is selected on the map: a plan open on its place, a
@@ -68,7 +70,7 @@ export interface SelectionDetailProps {
 export function SelectionDetail(props: SelectionDetailProps) {
   const { selection, hub, forecast, forecastTime, now, layers, autoOffline, photoPlaces, weatherStatus, openPlan, lastCutAreaId, unlockedPinId } = props;
   const { isStandMarker, propertyName, zoomTo, setSelection, setOpenPlan, setUnlockedPinId, setSoilWindow, setFoodPlotWindow, startEdit, startRealign, startReport } = props;
-  const { fillWeather, makeStandFromSpot, placeSighting, addPlan, addWorkCard, exportMap, cutTargetsFor, cutOut, undoCut, testStand, openCamera } = props;
+  const { fillWeather, makeStandFromSpot, placeSighting, addPlan, addWorkCard, exportMap, cutTargetsFor, cutOut, undoCut, testStand, openCamera, onDeleted } = props;
   const common = {
     onZoom: () => zoomTo(selection),
     onClose: () => setSelection(null),
@@ -110,6 +112,7 @@ export function SelectionDetail(props: SelectionDetailProps) {
         hunterName={hub.settings.camp?.hunter ?? null}
         onDelete={() => {
           hub.deleteReport(record.id);
+          onDeleted('reports', record.id, 'this hunt');
           setSelection(null);
         }}
         {...common}
@@ -128,6 +131,7 @@ export function SelectionDetail(props: SelectionDetailProps) {
         onChange={hub.saveSection}
         onDelete={() => {
           hub.deleteSection(record.id);
+          onDeleted('sections', record.id, record.name);
           setSelection(null);
         }}
         onAddPlan={(kind) => addPlan({ kind: 'section', id: record.id }, kind)}
@@ -148,6 +152,7 @@ export function SelectionDetail(props: SelectionDetailProps) {
         onRealign={() => startRealign(record)}
         onDelete={() => {
           hub.deleteOverlay(record.id);
+          onDeleted('overlays', record.id, record.name);
           setSelection(null);
         }}
         {...common}
@@ -168,6 +173,7 @@ export function SelectionDetail(props: SelectionDetailProps) {
         onChange={hub.saveTrail}
         onDelete={() => {
           hub.deleteTrail(record.id);
+          onDeleted('trails', record.id, record.name);
           setSelection(null);
         }}
         {...common}
@@ -198,6 +204,7 @@ export function SelectionDetail(props: SelectionDetailProps) {
         }
         onDelete={() => {
           hub.deleteProperty(record.id);
+          onDeleted('properties', record.id, record.name);
           setSelection(null);
         }}
         {...common}
@@ -227,6 +234,7 @@ export function SelectionDetail(props: SelectionDetailProps) {
         onOpenPlan={(id) => setOpenPlan({ place: { kind: 'area', id: record.id }, planId: id })}
         onDelete={() => {
           hub.deleteArea(record.id);
+          onDeleted('areas', record.id, record.name);
           setSelection(null);
         }}
         {...common}
@@ -278,6 +286,7 @@ export function SelectionDetail(props: SelectionDetailProps) {
       onChange={hub.saveMarker}
       onDelete={() => {
         hub.deleteMarker(record.id);
+        onDeleted('markers', record.id, record.name);
         setSelection(null);
       }}
       {...common}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { ScheduleForm } from '@/components/ScheduleForm';
 import { formatPlotDate, todayDate } from '@/lib/plotLog';
@@ -40,8 +41,8 @@ export function SchedulesField({ schedules, onChange }: { schedules: WorkSchedul
                   className="icon"
                   title="Remove"
                   aria-label={`Remove ${scheduleTitle(s)} schedule`}
-                  onClick={() => {
-                    if (window.confirm(`Stop the "${scheduleTitle(s)}" schedule? Cards already on the Action Board stay there.`)) {
+                  onClick={async () => {
+                    if (await askConfirm(`Stop the "${scheduleTitle(s)}" schedule? Cards already on the Action Board stay there.`, { ok: 'Stop', danger: true })) {
                       onChange((schedules ?? []).map((other) => (other.id === s.id ? { ...other, deletedAt: new Date().toISOString() } : other)));
                       if (editing !== 'new' && editing?.id === s.id) setEditing(null);
                     }

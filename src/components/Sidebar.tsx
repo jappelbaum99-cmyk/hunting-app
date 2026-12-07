@@ -59,12 +59,16 @@ interface SidebarProps {
   huntLive: boolean;
   onOpenHunts(): void;
   onOpenSettings(): void;
+  // Views and tools search can jump to, matched on their name and words like "wind".
+  shortcuts: { label: string; words: string; open(): void }[];
   settings: HubSettings;
   onPick(selection: Selection): void;
   onShowDataFolder: (() => void) | null;
   // Dragging the right edge changes the width; double-click puts it back.
   width: number;
   onResize(width: number): void;
+  // What double-clicking the edge goes back to.
+  defaultWidth?: number;
   onResizeEnd(width: number): void;
 }
 
@@ -73,6 +77,8 @@ const LOGO_URL = `${import.meta.env.BASE_URL}logo.svg`;
 
 // The sidebar's width in pixels: the default, and how narrow or wide it can be dragged.
 export const SIDEBAR_WIDTH = { default: 300, min: 260, max: 640 };
+// Hunt Forecast and the Action Board open wider: charts and cards need the room.
+export const WIDE_SIDEBAR_WIDTH = 460;
 
 // The sidebar lists opened on this PC, by title. Everything starts folded shut.
 const OPEN_LISTS_KEY = 'hunting-hub-open-lists';
@@ -141,8 +147,10 @@ export function Sidebar(props: SidebarProps) {
   const elementCount = stands.length + shownProperties.length + shownSections.length + shownAreas.length + otherPins.length + shownTrails.length + shownOverlays.length;
   const elementsOpen = needle !== '' || !folded.includes(MAP_ELEMENTS);
 
+  const shownShortcuts = needle ? props.shortcuts.filter((s) => `${s.label} ${s.words}`.toLowerCase().includes(needle)) : [];
   const nothingFound =
     needle !== '' &&
+    shownShortcuts.length === 0 &&
     shownProperties.length + shownSections.length + stands.length + otherPins.length + shownAreas.length + shownOverlays.length === 0;
   const planSummary = (sectionId: string) => {
     const open = props.plans.filter((p) => p.sectionId === sectionId && p.status !== 'done').length;
@@ -151,7 +159,7 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <aside className="sidebar">
-      <ResizeHandle width={props.width} onResize={props.onResize} onResizeEnd={props.onResizeEnd} />
+      <ResizeHandle width={props.width} defaultWidth={props.defaultWidth ?? SIDEBAR_WIDTH.default} onResize={props.onResize} onResizeEnd={props.onResizeEnd} />
       <header className="sidebar-header">
         <div className="brand">
           <img src={LOGO_URL} alt="" />
@@ -176,7 +184,7 @@ export function Sidebar(props: SidebarProps) {
             </svg>
             <input
               type="search"
-              placeholder="Search properties, stands, areas"
+              placeholder="Search places and tools"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Search"
@@ -297,6 +305,30 @@ export function Sidebar(props: SidebarProps) {
         )}
 
         {nothingFound && <p className="empty">Nothing matches “{query.trim()}”.</p>}
+
+        {shownShortcuts.length > 0 && (
+          <section className="sidebar-section search-goto">
+            <h2>Go to</h2>
+            <ul>
+              {shownShortcuts.map((s) => (
+                <li key={s.label}>
+                  <button
+                    className="row"
+                    onClick={() => {
+                      setQuery('');
+                      s.open();
+                    }}
+                  >
+                    <span className="row-title">{s.label}</span>
+                    <span className="chevron" aria-hidden>
+                      ›
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {needle === '' && (
           <PhoneDrop camp={props.camp} campError={props.campError} newCount={props.newFieldPins.length + props.newFieldTracks.length} onOpenSettings={props.onOpenSettings}>
@@ -584,7 +616,7 @@ function Row(props: { selected: boolean; onClick(): void; swatch: ReactNode; tit
 
 
 // The grab strip on the sidebar's right edge.
-function ResizeHandle(props: { width: number; onResize(width: number): void; onResizeEnd(width: number): void }) {
+function ResizeHandle(props: { width: number; defaultWidth: number; onResize(width: number): void; onResizeEnd(width: number): void }) {
   const clamp = (w: number) => Math.round(Math.min(Math.min(SIDEBAR_WIDTH.max, window.innerWidth * 0.6), Math.max(SIDEBAR_WIDTH.min, w)));
   const drag = useRef<{ startX: number; startWidth: number; width: number } | null>(null);
   return (
@@ -614,8 +646,8 @@ function ResizeHandle(props: { width: number; onResize(width: number): void; onR
         document.body.classList.remove('resizing');
       }}
       onDoubleClick={() => {
-        props.onResize(SIDEBAR_WIDTH.default);
-        props.onResizeEnd(SIDEBAR_WIDTH.default);
+        props.onResize(props.defaultWidth);
+        props.onResizeEnd(props.defaultWidth);
       }}
       onKeyDown={(e) => {
         const step = e.key === 'ArrowRight' ? 20 : e.key === 'ArrowLeft' ? -20 : 0;
@@ -691,6 +723,11 @@ function PhoneDrop(props: { camp: CampLink | null; campError: string | null; new
               </li>
             )}
           </ol>
+          {props.camp && (
+            <button className="link-button camp-settings-link" onClick={props.onOpenSettings}>
+              Camp settings and partners ›
+            </button>
+          )}
           {props.camp && (
             <p className="camp-live">
               <Icon name="camp" size={15} /> Hunts, pins and walks from <strong>{props.camp.name}</strong> arrive by themselves.

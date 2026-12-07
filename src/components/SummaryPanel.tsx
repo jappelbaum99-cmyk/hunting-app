@@ -28,6 +28,8 @@ interface SummaryPanelProps {
   // Opens a harvest's hunt.
   onPickReport(id: string): void;
   onLogHarvest(): void;
+  // Starts drawing the property line (shown when there isn't one yet).
+  onDrawProperty(): void;
   onClose(): void;
 }
 
@@ -159,8 +161,17 @@ export function SummaryPanel(props: SummaryPanelProps) {
         </select>
       )}
 
+      {props.properties.length === 0 && (
+        <div className="summary-empty-property">
+          <p>No property line yet. Draw it to get your acreage and to keep stands, areas and hunts with their property.</p>
+          <button className="primary" onClick={props.onDrawProperty}>
+            Draw property
+          </button>
+        </div>
+      )}
+
       <div className="stat-tiles summary-tiles">
-        <Tile value={formatAcres(totalAcres).replace(' ac', '')} label="acres" />
+        <Tile value={props.properties.length ? formatAcres(totalAcres).replace(' ac', '') : '–'} label="acres" />
         <Tile value={formatAcres(plotAcres).replace(' ac', '')} label="food plot ac" />
         <Tile value={String(spots.length)} label="hunting spots" />
         <Tile value={totalTrail ? formatDistance(totalTrail).replace(/ (yd|mi)$/, '') : '0'} label={totalTrail >= 1609 ? 'trail mi' : 'trail yd'} />
@@ -171,7 +182,7 @@ export function SummaryPanel(props: SummaryPanelProps) {
         <ul className="summary-list">
           <li>
             <span>Property</span>
-            <strong>{formatAcres(totalAcres)}</strong>
+            <strong>{props.properties.length ? formatAcres(totalAcres) : 'Not drawn yet'}</strong>
           </li>
           {[...byAreaType.entries()].map(([type, v]) => {
             const info = areaTypeInfo(type, props.settings);

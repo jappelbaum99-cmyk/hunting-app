@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
+import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { BOARD_LISTS, BOARD_STATUSES, NOTE_KINDS } from '@/lib/actionBoard';
 import { todayDate } from '@/lib/plotLog';
@@ -140,9 +141,9 @@ function BoardCardRow({ item, ...props }: ActionBoardPanelProps & { item: Action
           className="icon"
           title="Remove"
           aria-label="Remove card"
-          onClick={() => {
+          onClick={async () => {
             const question = item.schedule && item.status !== 'done' ? 'Skip this one? It comes back when the schedule next comes due.' : 'Remove this card from the board?';
-            if (window.confirm(question)) props.onDelete(item.id);
+            if (await askConfirm(question, { ok: item.schedule && item.status !== 'done' ? 'Skip' : 'Remove', danger: true })) props.onDelete(item.id);
           }}
         >
           <Icon name="close" size={14} />

@@ -1,4 +1,5 @@
 import type { Position } from 'geojson';
+import { askConfirm } from '@/components/ConfirmDialog';
 import { ContourColorPicker } from '@/components/ContourColorPicker';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
@@ -321,7 +322,7 @@ export function PosterEditor({ data, initial, startBounds, onSave, onClose }: Pr
         logo: logoImage,
         onProgress: ({ done, total }) => setSaving({ text: `Loading map tiles: ${done.toLocaleString()} of ${total.toLocaleString()}`, abort }),
       });
-      if (failed && !window.confirm(`${failed} map tile${failed === 1 ? '' : 's'} didn't load (the USGS server is busy), so ${failed === 1 ? 'a patch' : 'patches'} of the map will be blank. Save anyway? Press Cancel to try again in a minute; the tiles that did load are kept.`)) return;
+      if (failed && !(await askConfirm(`${failed} map tile${failed === 1 ? '' : 's'} didn't load (the USGS server is busy), so ${failed === 1 ? 'a patch' : 'patches'} of the map will be blank. Save anyway? Or try again in a minute; the tiles that did load are kept.`, { ok: 'Save anyway', cancel: 'Try again later' }))) return;
       setSaving({ text: 'Saving the image (a big one takes a little while)…', abort });
       const blob = await posterBlob(canvas, p);
       const name = (p.title.trim() || 'Fenceline poster').replace(/[\\/:*?"<>|]+/g, '').trim();
@@ -671,8 +672,8 @@ export function PosterEditor({ data, initial, startBounds, onSave, onClose }: Pr
             {p.hiddenLabelIds.length + hiddenIds.size + hiddenTypes.size > 0 && <button onClick={() => set({ hiddenLabelIds: [], hiddenIds: [], hiddenPinTypes: [] })}>Show everything left off</button>}
             {Object.keys(p.labelAt).length > 0 && (
               <button
-                onClick={() => {
-                  if (window.confirm('Put every label back where it started?')) set({ labelAt: {} });
+                onClick={async () => {
+                  if (await askConfirm('Put every label back where it started?', { ok: 'Put back' })) set({ labelAt: {} });
                 }}
               >
                 Put labels back

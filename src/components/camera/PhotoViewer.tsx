@@ -49,6 +49,7 @@ export function CustomTally({
   return (
     <form
       className="custom-tally"
+      data-own-escape
       onSubmit={(e) => {
         e.preventDefault();
         save();

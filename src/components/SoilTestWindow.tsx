@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 
+import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
+import { useEscape } from '@/lib/useEscape';
 import { applyDraft, blankDraft, draftOf, LatestTest, SoilForm, type Draft } from '@/components/SoilTestsField';
 import { acresOf, boundsOf, formatAcres } from '@/lib/geo';
 import { formatPlotDate, removeEntry, todayDate } from '@/lib/plotLog';
@@ -41,6 +43,8 @@ export function SoilTestWindow(props: Props) {
     .sort((a, b) => b.test.date.localeCompare(a.test.date) || b.test.updatedAt.localeCompare(a.test.updatedAt));
   const [pick, setPick] = useState<SoilWindowPick | null>(props.initial ?? (waiting[0] ? { kind: 'run', key: waiting[0].key } : done[0] ? { kind: 'test', areaId: done[0].area.id, testId: done[0].test.id } : { kind: 'new' }));
 
+  // Escape closes the window, but not while results are being typed (the form keeps it).
+  useEscape(true, props.onClose);
   const areaName = (id: string | null) => live.find((a) => a.id === id)?.name ?? null;
   const pickedRun = pick?.kind === 'run' ? (runs.find((r) => r.key === pick.key) ?? null) : null;
   const pickedTest = pick?.kind === 'test' ? (done.find((d) => d.area.id === pick.areaId && d.test.id === pick.testId) ?? null) : null;
@@ -287,8 +291,8 @@ function TestDetail({ area, test, markers, onRemoved, ...props }: DetailProps & 
                 setDraft(null);
               }}
               onCancel={() => setDraft(null)}
-              onRemove={() => {
-                if (!window.confirm(`Remove the soil test from ${formatPlotDate(test.date)}? Its sample spots stay on the map and go back to waiting for results.`)) return;
+              onRemove={async () => {
+                if (!(await askConfirm(`Remove the soil test from ${formatPlotDate(test.date)}? Its sample spots stay on the map and go back to waiting for results.`, { ok: 'Remove', danger: true }))) return;
                 let next = removeSoilTest(area, test.id);
                 if (next.log?.some((e) => e.id === test.id)) next = removeEntry(next, test.id);
                 props.onSaveArea(next);

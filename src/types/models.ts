@@ -136,6 +136,8 @@ export interface HubSettings {
   labelDefault?: { hiddenLabels: LabelKind[]; hiddenTypeLabels: string[] } | null;
   // The look of each trail type. Anything left out uses the built-in default.
   trailStyles: Partial<Record<TrailKind, { color?: string; pattern?: LinePattern; thickness?: LineThickness; outline?: boolean }>>;
+  // The Getting started checklist on the map was hidden.
+  gettingStartedHidden?: boolean;
   // How many days ahead of a schedule's window its To do card appears.
   scheduleLeadDays: number;
   // Desktop app: keep every property's maps saved in the background (on unless

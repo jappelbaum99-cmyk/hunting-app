@@ -15,6 +15,7 @@ import { MovePhotos } from '@/components/camera/MovePhotos';
 import { PhotoFilterBar } from '@/components/camera/PhotoFilterBar';
 import { PlacePicker } from '@/components/camera/PlacePicker';
 import { tallySummary, shortDate } from '@/components/camera/cameraText';
+import { useEscape } from '@/lib/useEscape';
 
 interface CameraViewProps {
   photos: CameraPhoto[];
@@ -190,6 +191,8 @@ export function CameraView(props: CameraViewProps) {
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const pageItems = shown.slice(page * PAGE, page * PAGE + PAGE);
   const selected = props.photos.find((p) => p.id === selectedId) ?? null;
+  // Escape closes the open photo first, then the window.
+  useEscape(true, () => (selectedId ? setSelectedId(null) : props.onClose()));
   const cameraName = (id: string) => {
     const live = props.cameras.find((c) => c.id === id);
     if (live) return live.name;
@@ -294,7 +297,6 @@ export function CameraView(props: CameraViewProps) {
     else if (key === 'arrowleft' || key === 'arrowup') step(-1);
     else if (key === 'e') markEmpty(selected);
     else if (key === 'a') update(selected, { status: 'animal' }, status === 'new');
-    else if (key === 'escape') setSelectedId(null);
     else if (key === '6' && lastCustom) applyLastCustom(selected);
     else if (key === 'c') setCustomFor(selected.id);
     else if (key === 'h') toggleBoxes();

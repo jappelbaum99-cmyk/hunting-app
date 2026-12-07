@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { THERMAL_RATING_LABELS, thermalSummary, type ThermalState } from '@/lib/thermals';
 import { Icon } from '@/components/Icon';
+import { useEscape } from '@/lib/useEscape';
 
 import { AreaChart } from '@/components/AreaChart';
 import { DEFAULT_RUT_PEAK, drivers, rutPhase, type Opportunity, type WindowScore } from '@/lib/deerActivity';
 import { compassPointOf, RATING_LABELS, todayIndex, type RatedStand, type Sit, type StandRating } from '@/lib/standRating';
 import { hourAt, hoursBetween, weatherAt, type Forecast, type ForecastHour, formatPressure, inHg, pressureAt } from '@/lib/weather';
 import type { Property } from '@/types/models';
+import type { BestSit } from '@/app/standPicks';
 import type { SitSummary } from '@/lib/sitRating';
 
 export type ForecastState =
@@ -54,6 +56,8 @@ interface ForecastPanelProps {
   activity: Record<string, WindowScore>;
   // Hunting Opportunity for each stand in the picked sit, by stand id.
   opportunities: Record<string, Opportunity>;
+  // The top few sits coming up, shown first.
+  bestSits: BestSit[];
   // Camera evidence for the activity card.
   evidence: { daylightBucks: number; newest: number | null; taggedOnly: boolean } | null;
   rutPeak: string | undefined;
@@ -146,6 +150,8 @@ function ReadyForecast(props: ForecastPanelProps & { forecast: Forecast }) {
 
   return (
     <>
+      <BestSits bestSits={props.bestSits} sitId={sitId} hasStands={ratedStands.length > 0} onSitChange={props.onSitChange} />
+
       <DayCards forecast={forecast} sits={sits} sitId={sitId} activity={props.activity} onSitChange={props.onSitChange} />
 
       {sit && props.activity[sit.id] && (
@@ -209,6 +215,41 @@ function ReadyForecast(props: ForecastPanelProps & { forecast: Forecast }) {
         </button>
       </p>
     </>
+  );
+}
+
+// The answer first: the best few sits in the next days and which stands fit
+// them. Picking one opens it below (weather, charts, every stand rated).
+function BestSits(props: { bestSits: BestSit[]; sitId: string | null; hasStands: boolean; onSitChange(sit: Sit): void }) {
+  if (!props.bestSits.length) return null;
+  return (
+    <section className="sidebar-section best-sits">
+      <h2>Best sits</h2>
+      <ul>
+        {props.bestSits.map((b) => (
+          <li key={b.sit.id}>
+            <button className={`row best-sit${b.sit.id === props.sitId ? ' active' : ''}`} onClick={() => props.onSitChange(b.sit)}>
+              <span className="rated-text">
+                <span className="row-title">
+                  {b.sit.label} <span className="muted">· {b.wind}</span>
+                </span>
+                <span className="row-detail">
+                  {b.good.length
+                    ? `Good wind: ${b.good.slice(0, 3).join(', ')}${b.good.length > 3 ? ` and ${b.good.length - 3} more` : ''}`
+                    : props.hasStands
+                      ? 'No stand has a good wind then'
+                      : `Deer activity ${b.label.toLowerCase()}`}
+                </span>
+              </span>
+              <span className={`opportunity score-${scoreTone(b.score)}`} title={`Deer activity: ${b.label}`}>
+                {b.score}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!props.hasStands && <p className="hint">Add stands with their good winds to see which one to hunt.</p>}
+    </section>
   );
 }
 
@@ -822,11 +863,7 @@ function ScentCard(props: {
 // How the scent cones, thermals and wind are worked out, in plain words, with
 // the numbers the hub actually uses (src/lib/scent.ts and src/lib/thermals.ts).
 function HowItWorks(props: { onClose(): void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [props]);
+  useEscape(true, props.onClose);
   return createPortal(
     <div className="soil-window-backdrop" role="dialog" aria-label="How scent and thermals work" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
       <div className="soil-window how-window">

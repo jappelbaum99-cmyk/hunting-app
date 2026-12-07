@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { ScheduleForm } from '@/components/ScheduleForm';
 import { PLAN_STATUSES } from '@/lib/plans';
@@ -48,10 +49,10 @@ export function ComingUpList(props: ComingUpProps) {
     setOver(null);
   };
 
-  const remove = (row: UpcomingRow) => {
+  const remove = async (row: UpcomingRow) => {
     if (row.type === 'plan') {
-      if (window.confirm(`Delete the plan "${row.title}"?`)) props.onRemovePlan(row.plan.id);
-    } else if (window.confirm(`Stop the "${row.title}" schedule on ${row.placeName}? Cards already on the Action Board stay there.`)) {
+      if (await askConfirm(`Delete the plan "${row.title}"?`, { ok: 'Delete', danger: true })) props.onRemovePlan(row.plan.id);
+    } else if (await askConfirm(`Stop the "${row.title}" schedule on ${row.placeName}? Cards already on the Action Board stay there.`, { ok: 'Stop', danger: true })) {
       const stopped = (row.place.schedules ?? []).map((s) => (s.id === row.schedule.id ? { ...s, deletedAt: new Date().toISOString() } : s));
       props.onSaveSchedules(row.place, stopped);
     }

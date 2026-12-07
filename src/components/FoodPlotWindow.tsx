@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { ConfirmDelete } from '@/components/ConfirmDelete';
 import { Icon } from '@/components/Icon';
+import { useEscape } from '@/lib/useEscape';
 import { acresOf, formatAcres } from '@/lib/geo';
 import {
   BROWSE_ADVICE,
@@ -52,6 +53,7 @@ export function FoodPlotWindow(props: Props) {
   const plots = [...props.plots].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const [pickId, setPickId] = useState<string | null>(props.initialId ?? plots[0]?.id ?? null);
   const plot = plots.find((p) => p.id === pickId) ?? null;
+  useEscape(true, props.onClose);
 
   return (
     <div className="soil-window-backdrop" role="dialog" aria-label="Food plots">
