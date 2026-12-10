@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { CampPlot } from '@/lib/actionBoard';
 import { MAX_CAMP_MAP_CHARS } from '@/lib/campMap';
-import { campUserId, publishHandled, publishMap, publishPinTypes, publishPlots, sendStand, type CampInfo, type Handled, watchCampInfo, watchHunts, watchNotes, watchPins, watchStands, watchTracks, type CampStand } from '@/lib/camp';
+import { campUserId, publishBoard, publishHandled, publishMap, publishPinTypes, publishPlots, sendStand, type CampInfo, type Handled, watchCampInfo, watchHunts, watchNotes, watchPins, watchStands, watchTracks, type CampStand } from '@/lib/camp';
 import type { CampLink, CustomPinType, FieldNote, FieldPin, FieldTrack, HuntReport } from '@/types/models';
 
 // Wait for edits to settle before publishing stands.
@@ -21,6 +21,8 @@ export function useHubCamp(
   plots: CampPlot[] = [],
   // The camp map for the phones (packed text), or null to leave it alone.
   mapText: string | null = null,
+  // The Action Board for the phones (packed text), or null to leave it alone.
+  boardText: string | null = null,
 ): { error: string | null; manager: boolean; uid: string | null; info: CampInfo | null } {
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState<Map<string, CampStand> | null>(null);
@@ -122,6 +124,19 @@ export function useHubCamp(
     }, PUBLISH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [camp?.code, manager, info !== null, mapText, campMap]);
+
+  // The board the phones show, sent the same way: only when it changed here and
+  // the camp's copy differs.
+  const campBoard = info?.board ?? null;
+  const lastBoard = useRef<string | null>(null);
+  useEffect(() => {
+    if (!manager || !camp || !info || boardText === null || boardText === campBoard || boardText === lastBoard.current) return;
+    const timer = setTimeout(() => {
+      lastBoard.current = boardText;
+      publishBoard(camp, boardText).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    }, PUBLISH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [camp?.code, manager, info !== null, boardText, campBoard]);
 
   return { error, manager, uid, info };
 }

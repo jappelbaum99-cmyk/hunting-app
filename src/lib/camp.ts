@@ -194,11 +194,18 @@ export async function publishHandled(camp: CampLink, handled: Handled): Promise<
   await setDoc(doc(firebase().db, 'camps', camp.code), { handled }, { merge: true });
 }
 
-// The list of food plots, for phones to log work on. The Action Board stays with
-// partners, so this also clears the copy that older versions put here for phones.
+// The list of food plots, for phones to log work on. It also clears the board
+// copy that older versions put here; the board goes out as boardText now.
 export async function publishPlots(camp: CampLink, plots: CampPlot[]): Promise<void> {
   await userId();
   await updateDoc(doc(firebase().db, 'camps', camp.code), { plots, board: deleteField() });
+}
+
+// The Action Board for every phone in camp, read only, packed as text
+// (packCampBoard in src/lib/actionBoard.ts). One write when the board changes.
+export async function publishBoard(camp: CampLink, boardText: string): Promise<void> {
+  await userId();
+  await updateDoc(doc(firebase().db, 'camps', camp.code), { boardText });
 }
 
 // The camp map for the phones' Map tab, packed as text (src/lib/campMap.ts).
@@ -211,6 +218,8 @@ export interface CampInfo {
   pinTypes: CustomPinType[];
   // The camp map as packed text, if a partner's hub has published one.
   map: string | null;
+  // The Action Board as packed text, if a partner's hub has published one.
+  board: string | null;
   handled: Handled;
   plots: CampPlot[];
   ownerUid: string | null;
@@ -234,6 +243,7 @@ export function watchCampInfo(camp: CampLink, onInfo: (info: CampInfo) => void, 
             handled: (snap.get('handled') as Handled | undefined) ?? {},
             plots: (snap.get('plots') as CampPlot[] | undefined) ?? [],
             map: (snap.get('map') as string | undefined) ?? null,
+            board: (snap.get('boardText') as string | undefined) ?? null,
             ownerUid: (snap.get('ownerUid') as string | undefined) ?? null,
             partners: (snap.get('partners') as string[] | undefined) ?? [],
             partnerRequests: (snap.get('partnerRequests') as Record<string, string> | undefined) ?? {},

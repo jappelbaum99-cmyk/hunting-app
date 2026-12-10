@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { FieldData } from '@/field/fieldData';
 import { sendHunt, sendNote, sendPin, sendTrack, watchHunts, watchCampInfo, watchStands } from '@/lib/camp';
+import { unpackCampBoard } from '@/lib/actionBoard';
 import { unpackCampMap } from '@/lib/campMap';
 
 const RETRY_MS = 30_000;
@@ -53,17 +54,26 @@ export function useCampSync(data: FieldData, setData: (update: (d: FieldData) =>
   }, [camp?.code]);
 
   // Pin types added in the hub's Settings, which pins, walks and notes the hub has
-  // handled, the food plots and the map. A note the hub has is done with on this phone.
+  // handled, the food plots, the map and the Action Board. A note the hub has is
+  // done with on this phone, and so is a check-off once its card isn't open on the board.
   const mapText = useRef<string | null>(null);
+  const boardText = useRef<string | null>(null);
   useEffect(() => {
     if (!camp) return;
     return watchCampInfo(
       camp,
-      ({ pinTypes, handled, plots, map }) => {
+      ({ pinTypes, handled, plots, map, board }) => {
         // The map is only unpacked when it changed; a camp without one keeps the last.
         const fresh = map && map !== mapText.current ? unpackCampMap(map) : null;
         if (map) mapText.current = map;
-        setData((d) => ({ ...d, pinTypes, handled, plots, notes: d.notes.filter((n) => !handled[n.id]), ...(fresh ? { map: fresh } : {}) }));
+        const freshBoard = board && board !== boardText.current ? unpackCampBoard(board) : null;
+        if (board) boardText.current = board;
+        setData((d) => {
+          const campBoard = freshBoard ?? d.campBoard ?? null;
+          const open = new Set(campBoard?.cards.filter((c) => c.status !== 'done').map((c) => c.id));
+          const notes = d.notes.filter((n) => !handled[n.id] && !(n.done && campBoard && !open.has(n.done)));
+          return { ...d, pinTypes, handled, plots, notes, ...(fresh ? { map: fresh } : {}), ...(freshBoard ? { campBoard: freshBoard } : {}) };
+        });
       },
       setError,
     );

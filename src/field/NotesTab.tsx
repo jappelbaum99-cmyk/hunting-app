@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { Icon } from '@/components/Icon';
+import { BoardSection } from '@/field/BoardSection';
 import type { FieldData } from '@/field/fieldData';
 import { SentBadge, type SentStatus } from '@/field/SentTools';
 import { NOTE_KINDS } from '@/lib/actionBoard';
@@ -18,7 +19,8 @@ const PICKS: { id: Pick; label: string }[] = [
 ];
 
 // Send an idea or work to do to the hub's Action Board, or log work on a food
-// plot. The board itself stays on the hubs. Works with no signal: notes wait on the phone.
+// plot, and see the camp's board and check cards off. Works with no signal:
+// notes and check-offs wait on the phone.
 export function NotesTab(props: {
   data: FieldData;
   fix: { lat: number; lng: number; accuracyM: number } | null;
@@ -195,9 +197,11 @@ export function NotesTab(props: {
                   {note.text && <span>{note.text}</span>}
                   <SentBadge status={props.status(note)} />
                 </div>
-                <button className="note-edit" onClick={() => startEdit(note)} disabled={note.id === editingId}>
-                  Edit
-                </button>
+                {!note.done && (
+                  <button className="note-edit" onClick={() => startEdit(note)} disabled={note.id === editingId}>
+                    Edit
+                  </button>
+                )}
                 <button
                   className="note-remove"
                   aria-label="Remove note"
@@ -213,6 +217,8 @@ export function NotesTab(props: {
           </ul>
         </section>
       )}
+
+      <BoardSection data={data} onCheckOff={props.onAdd} onMessage={props.onMessage} />
     </>
   );
 }

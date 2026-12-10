@@ -10,7 +10,7 @@ import { huntPosition, reportWeather } from '@/lib/reports';
 import { areaTypeInfo } from '@/lib/styles';
 import { weatherFor } from '@/lib/weather';
 import { type MapViewHandle } from '@/map/MapView';
-import type { FieldNote, FieldPin, FieldTrack, HuntReport, MapArea, MapTrail, MapMarker, Selection } from '@/types/models';
+import type { ActionItem, FieldNote, FieldPin, FieldTrack, HuntReport, MapArea, MapTrail, MapMarker, Selection } from '@/types/models';
 import { nextName } from '@/app/mode';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { forecastLocation } from '@/app/standPicks';
@@ -22,6 +22,9 @@ export interface UsePhoneIntakeInput {
   mapRef: RefObject<MapViewHandle | null>;
   setSelection: Dispatch<SetStateAction<Selection | null>>;
   zoomTo: (target: Selection) => void;
+  // Saves a board card the way the Action Board does (a scheduled card marked
+  // done starts the schedule's next cycle).
+  changeCard?: (card: ActionItem) => void;
 }
 
 // What comes in from the phones, by file or from camp: hunts (with their weather
@@ -55,6 +58,8 @@ export function usePhoneIntake(input: UsePhoneIntakeInput) {
     const placed = placeNotes(incomingNotes, all?.actionItems ?? [], all?.areas ?? [], (lng, lat) => propertyContaining(hub.properties, [lng, lat])?.id ?? null);
     for (const area of placed.areas) hub.saveArea(area);
     if (placed.items.length + placed.updated.length) hub.mergeRecords({ actionItems: [...placed.items, ...placed.updated] });
+    // Cards checked off on a phone.
+    for (const { card } of placed.checked) (input.changeCard ?? hub.saveActionItem)(card);
     const reports = incomingReports.map((r) => {
       const have = all?.reports.find((h) => h.id === r.id);
       return {
@@ -73,7 +78,7 @@ export function usePhoneIntake(input: UsePhoneIntakeInput) {
       return have ? { ...t, status: have.status, trailId: have.trailId } : t;
     });
     const merged = hub.mergeFromPhone({ reports, fieldPins: pins, fieldTracks: tracks });
-    const result = { added: merged.added + placed.items.length + placed.areas.length, updated: merged.updated + placed.updated.length };
+    const result = { added: merged.added + placed.items.length + placed.areas.length, updated: merged.updated + placed.updated.length + placed.checked.length, checked: placed.checked };
     // The phone has no internet in the stand, so look up weather for its hunts now.
     for (const r of reports) {
       const have = all?.reports.find((h) => h.id === r.id);

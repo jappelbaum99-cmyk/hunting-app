@@ -522,6 +522,30 @@ textarea {
   outline: 2px solid var(--accent);
 }
 
+/* The Action Board on the Notes tab */
+.board-group {
+  margin: 12px 0;
+}
+
+.board-group h4,
+.board-group > summary {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.board-group > summary {
+  cursor: pointer;
+}
+
+.board-checking {
+  flex: none;
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 /* Camp sync status */
 .camp-status {
   margin: 0 0 12px;
@@ -2339,4 +2363,36 @@ polyline.where-path {
   background: rgba(240, 138, 36, 0.25);
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);
   pointer-events: none;
+}
+
+/* Camp tab: the code and QR code to show someone joining. */
+.camp-invite {
+  margin: 16px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.camp-invite h3 {
+  margin: 0 0 8px;
+}
+
+.camp-invite .field-hint {
+  margin: 4px 0;
+}
+
+.camp-invite-code {
+  margin: 0 0 12px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+
+.camp-invite svg {
+  display: block;
+  width: min(100%, 280px);
+  height: auto;
+  margin: 8px auto;
+  border-radius: 12px;
 }

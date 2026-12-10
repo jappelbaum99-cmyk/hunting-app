@@ -420,7 +420,7 @@ export type BoardStatus = 'idea' | 'planned' | 'done';
 export type BoardFold = BoardStatus | 'coming';
 
 // A note written on the phone. It lands on the Action Board, or in a food plot's
-// log when `plot` is set (see src/lib/actionBoard.ts).
+// log when `plot` is set, or marks a board card done when `done` is set (see src/lib/actionBoard.ts).
 export interface FieldNote extends Syncable {
   kind: NoteKind;
   text: string;
@@ -428,6 +428,8 @@ export interface FieldNote extends Syncable {
   lng: number | null;
   loggedBy: string | null;
   plot?: { areaId: string; action: PlotAction; what: string | null; date: string } | null;
+  // Set when the note checks off a card on the Action Board: that card's id.
+  done?: string | null;
 }
 
 // A card on the hub's Action Board.

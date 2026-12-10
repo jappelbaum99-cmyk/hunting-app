@@ -20,6 +20,7 @@ import { pinTypeInfo } from '@/lib/featureTypes';
 import type { IconName } from '@/lib/icons';
 import { daySummary, HUNT_AUTO_END_MS, huntsByDay, isLive, otherAnimals, standStats, type StandStats } from '@/lib/huntStats';
 import { NotesTab } from '@/field/NotesTab';
+import { CampInvite } from '@/field/CampInvite';
 import { SoilTab } from '@/field/SoilTab';
 import { useFieldWeather } from '@/field/useFieldWeather';
 import { SentBadge, SentTools, type SentStatus } from '@/field/SentTools';
@@ -366,7 +367,7 @@ export function FieldApp() {
             ['map', data.activeWalk ? 'track' : 'map', data.activeWalk ? 'Walking' : data.soilRun ? 'Sampling' : 'Map'],
             ['hunt', 'track', active ? 'Hunting' : 'Hunt'],
             ['stands', 'stand', 'Stands'],
-            ['notes', 'clipboard', 'Notes'],
+            ['notes', 'clipboard', data.camp ? 'Board' : 'Notes'],
             ['send', data.camp ? 'camp' : 'send', `${data.camp ? 'Camp' : 'Send'}${unsent ? ` (${unsent})` : ''}`],
           ] as const satisfies readonly (readonly [Tab, IconName, string])[]
         ).map(([id, icon, label]) => (
@@ -1322,6 +1323,7 @@ function CampCard(props: {
         <p className="field-hint">
           {data.stands.length} stand{data.stands.length === 1 ? '' : 's'} from the hub.
         </p>
+        <CampInvite campName={camp.name} code={camp.code} onMessage={props.onMessage} />
         <button
           className="end-button"
           onClick={() => {

@@ -18,7 +18,8 @@ import { MapToolbar } from '@/components/MapToolbar';
 import { AreaPlansPanel } from '@/components/AreaPlansPanel';
 import { SettingsPanel } from '@/components/SettingsPanel';
 import { ActionBoardPanel } from '@/components/ActionBoardPanel';
-import { ComingUpList } from '@/components/SchedulesPanel';
+import { ComingUpList, comingUpRows } from '@/components/SchedulesPanel';
+import { packCampBoard } from '@/lib/actionBoard';
 import { HuntLogPanel } from '@/components/HuntLogPanel';
 import { isLive } from '@/lib/huntStats';
 import { LandManagementPanel } from '@/components/LandManagementPanel';
@@ -254,6 +255,12 @@ export function App() {
     () => packCampMap(buildCampMap({ properties: hub.properties, sections: hub.sections, areas: hub.areas, trails: hub.trails, markers: hub.markers }, hub.settings)),
     [hub.properties, hub.sections, hub.areas, hub.trails, hub.markers, hub.settings],
   );
+  // The Action Board every phone in camp sees: cards, then scheduled work and dated plans coming up.
+  const campBoardText = useMemo(() => {
+    const places = [...hub.areas.map((a) => ({ ...a, kind: 'area' as const })), ...hub.sections.map((s) => ({ ...s, kind: 'section' as const }))];
+    const coming = comingUpRows(places, hub.plans, hub.actionItems, hub.settings.scheduleOrder).map((r) => ({ title: r.title, place: r.placeName, when: r.when }));
+    return packCampBoard(hub.actionItems, coming);
+  }, [hub.actionItems, hub.areas, hub.sections, hub.plans, hub.settings.scheduleOrder]);
   const camp = useHubCamp(hub.settings.camp ?? null, campStands, ({ reports, pins, tracks, notes }) => {
     const before = new Set(
       [...(hub.allData?.reports ?? []), ...(hub.allData?.fieldPins ?? []), ...(hub.allData?.fieldTracks ?? []), ...(hub.allData?.actionItems ?? []), ...(hub.allData?.areas ?? []).flatMap((a) => a.log ?? [])].map((r) => r.id),
@@ -261,18 +268,21 @@ export function App() {
     const freshHunts = reports.filter((r) => !before.has(r.id));
     const freshPins = pins.filter((p) => !before.has(p.id));
     const freshWalks = tracks.filter((t) => !before.has(t.id));
-    const freshNotes = notes.filter((n) => !before.has(n.id) && !n.deletedAt);
-    bringInFromPhones(reports, pins, tracks, notes);
-    if (freshHunts.length + freshPins.length + freshWalks.length + freshNotes.length === 0) return;
-    const who = [...new Set([...freshHunts, ...freshPins, ...freshWalks, ...freshNotes].map((r) => r.loggedBy).filter(Boolean))].join(', ');
+    // Check-offs never become records of their own, so they're counted as they're applied.
+    const freshNotes = notes.filter((n) => !before.has(n.id) && !n.deletedAt && !n.done);
+    const { checked } = bringInFromPhones(reports, pins, tracks, notes);
+    const checkedNotes = checked.map((c) => c.note);
+    if (freshHunts.length + freshPins.length + freshWalks.length + freshNotes.length + checkedNotes.length === 0) return;
+    const who = [...new Set([...freshHunts, ...freshPins, ...freshWalks, ...freshNotes, ...checkedNotes].map((r) => r.loggedBy).filter(Boolean))].join(', ');
     const parts = [
       freshHunts.length ? `${freshHunts.length} hunt${freshHunts.length === 1 ? '' : 's'}` : '',
       freshPins.length ? `${freshPins.length} pin${freshPins.length === 1 ? '' : 's'}` : '',
       freshWalks.length ? `${freshWalks.length} walk${freshWalks.length === 1 ? '' : 's'}` : '',
       freshNotes.length ? `${freshNotes.length} note${freshNotes.length === 1 ? '' : 's'}` : '',
+      checkedNotes.length ? `${checkedNotes.length} board card${checkedNotes.length === 1 ? '' : 's'} checked off` : '',
     ].filter(Boolean);
     setNotice(`New from camp: ${parts.join(' and ')}${who ? ` from ${who}` : ''}.`);
-  }, hub.settings.customPinTypes, campHandled, campPlots, hub.loaded ? campMapText : null);
+  }, hub.settings.customPinTypes, campHandled, campPlots, hub.loaded ? campMapText : null, hub.loaded ? campBoardText : null);
 
   // Every property's maps kept saved on this PC in the background (desktop app).
   const autoOffline = useAutoOffline({ properties: hub.properties, layers, enabled: hub.settings.offlineAuto !== false, radiusM: hub.settings.offlineRadiusM });
@@ -569,7 +579,7 @@ export function App() {
   // Lining up a map image.
   const { alignDraft, setAlignDraft, startAlignNew, savingAlign, saveAlign, endAlign, startRealign } = useImageAlign({ setSelection, setMode, setNotice, imageUrls, mapRef, hub });
   // Hunts, pins, walks, notes and soil samples from the phones.
-  const { bringInFromPhones, fillWeather, reportLocation, handleFieldTrack, handleFieldPin, importPhone } = usePhoneIntake({ hub, setWeatherStatus, setNotice, mapRef, setSelection, zoomTo });
+  const { bringInFromPhones, fillWeather, reportLocation, handleFieldTrack, handleFieldPin, importPhone } = usePhoneIntake({ hub, setWeatherStatus, setNotice, mapRef, setSelection, zoomTo, changeCard: (card) => changeCard(card) });
   // Map files in and out.
   const { exportMap, importMap, sendStandsToPhone, handleImport } = useMapFiles({ hub, setNotice, mapRef, isStandMarker, setSelection });
   // Stand ratings through the picked sit, kept until the sit or the data changes

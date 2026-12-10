@@ -1,5 +1,6 @@
 // The Action Board: notes from phones become cards on the hub, and plot work
-// from a phone goes straight into that food plot's log.
+// from a phone goes straight into that food plot's log. Phones see a packed copy
+// of the board and check cards off with notes too.
 import { PLOT_ACTIONS, saveEntry } from '@/lib/plotLog';
 import type { ActionItem, BoardStatus, FieldNote, MapArea, NoteKind } from '@/types/models';
 
@@ -25,17 +26,68 @@ export const BOARD_LISTS: { status: BoardStatus; heading: string }[] = [
 // Sent to phones through the camp document, which has a size limit, so finished
 // cards stop being sent after this many.
 const DONE_CARDS_SHARED = 30;
+// The camp document holds the phones' map too (up to 800,000 characters) and
+// can't pass about a million, so the board stays well under the rest.
+export const MAX_CAMP_BOARD_CHARS = 60_000;
+// Long cards are cut short on the phones.
+const CARD_TEXT_CHARS = 600;
 
 // What phones see of a card. `due` is set on cards made by a schedule.
 export type BoardCard = Pick<ActionItem, 'id' | 'kind' | 'text' | 'status' | 'lat' | 'lng' | 'loggedBy' | 'createdAt'> & {
   due?: { label: string; end: string } | null;
 };
 
+// Scheduled work and dated plans still ahead, as phones see them.
+export interface CampComing {
+  title: string;
+  place: string;
+  when: string;
+}
+
+// The Action Board as the camp's phones see it: read from the camp document,
+// packed as one piece of text (src/lib/camp.ts publishBoard).
+export interface CampBoard {
+  cards: BoardCard[];
+  coming: CampComing[];
+}
+
 // What phones see of a food plot.
 export interface CampPlot {
   id: string;
   name: string;
   planted: string | null;
+}
+
+// Packs the board for the phones, dropping finished cards, then coming-up
+// work, then the oldest ideas if it would be too big for the camp document.
+export function packCampBoard(items: ActionItem[], coming: CampComing[]): string {
+  const cards = boardCards(items).map((c) => (c.text.length > CARD_TEXT_CHARS ? { ...c, text: `${c.text.slice(0, CARD_TEXT_CHARS - 1)}…` } : c));
+  const board: CampBoard = { cards, coming: coming.slice(0, 40) };
+  let text = JSON.stringify(board);
+  while (text.length > MAX_CAMP_BOARD_CHARS && (board.cards.length || board.coming.length)) {
+    const lastDone = board.cards.map((c) => c.status).lastIndexOf('done');
+    if (lastDone >= 0) board.cards.splice(lastDone, 1);
+    else if (board.coming.length) board.coming.pop();
+    else board.cards.pop();
+    text = JSON.stringify(board);
+  }
+  return text;
+}
+
+export function unpackCampBoard(text: string | null): CampBoard | null {
+  if (!text) return null;
+  try {
+    const board = JSON.parse(text) as Partial<CampBoard>;
+    return { cards: Array.isArray(board.cards) ? board.cards : [], coming: Array.isArray(board.coming) ? board.coming : [] };
+  } catch {
+    return null;
+  }
+}
+
+// A phone's note that checks off a card. Its text says what was done, so a hub
+// from before check-offs makes it a card that reads sensibly.
+export function checkOffNote(card: Pick<BoardCard, 'id' | 'kind' | 'text'>, loggedBy: string | null, at = new Date().toISOString()): FieldNote {
+  return { id: crypto.randomUUID(), createdAt: at, updatedAt: at, deletedAt: null, kind: card.kind, text: `Done: ${card.text}`, lat: null, lng: null, loggedBy, plot: null, done: card.id };
 }
 
 export function boardCards(items: ActionItem[]): BoardCard[] {
@@ -60,17 +112,28 @@ export function boardCards(items: ActionItem[]): BoardCard[] {
 // phone after the hub took it in (the phone hadn't heard yet) updates its card,
 // if that change is newer than anything done to the card here and the card
 // wasn't removed. Plot work for a plot this hub doesn't have becomes a card, so it isn't lost.
+// A check-off note (`done`) moves its card to Done, in `checked`, when it's
+// newer than anything done to the card here: so it's taken in once, and a card
+// taken back out of Done on a hub stays out.
 export function placeNotes(
   notes: FieldNote[],
   items: ActionItem[],
   areas: MapArea[],
   propertyAt: (lng: number, lat: number) => string | null,
-): { items: ActionItem[]; areas: MapArea[]; updated: ActionItem[] } {
+): { items: ActionItem[]; areas: MapArea[]; updated: ActionItem[]; checked: { card: ActionItem; note: FieldNote }[] } {
   const known = new Map(items.map((i) => [i.id, i]));
   const changed = new Map<string, MapArea>();
   const fresh: ActionItem[] = [];
   const updated: ActionItem[] = [];
+  const checked: { card: ActionItem; note: FieldNote }[] = [];
   for (const note of notes) {
+    if (note.done) {
+      const card = known.get(note.done);
+      if (card && !card.deletedAt && !note.deletedAt && card.status !== 'done' && note.updatedAt > card.updatedAt && !checked.some((c) => c.card.id === card.id)) {
+        checked.push({ card: { ...card, status: 'done' }, note });
+      }
+      continue;
+    }
     const card = known.get(note.id);
     if (card) {
       if (card.source === 'phone' && !card.deletedAt && !note.deletedAt && note.updatedAt > card.updatedAt) {
@@ -115,7 +178,7 @@ export function placeNotes(
       markerId: null,
     });
   }
-  return { items: fresh, areas: [...changed.values()], updated };
+  return { items: fresh, areas: [...changed.values()], updated, checked };
 }
 
 // A card's text: the note, after the plot work when it's for a plot this hub doesn't have.

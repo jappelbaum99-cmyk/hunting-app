@@ -1,6 +1,6 @@
 // What the phone keeps: its own pins and hunt reports, plus the stands sent
 // over from the hub. Stored in the phone browser, so it all works with no signal.
-import type { CampPlot } from '@/lib/actionBoard';
+import type { CampBoard, CampPlot } from '@/lib/actionBoard';
 import type { CampMap } from '@/lib/campMap';
 import type { SoilRun } from '@/field/SoilTab';
 import type { CampLink, CompassPoint, CustomPinType, FieldNote, FieldPin, FieldTrack, HuntReport } from '@/types/models';
@@ -47,6 +47,8 @@ export interface FieldData {
   // Notes the hub doesn't have yet, and the food plots as last seen.
   notes: FieldNote[];
   plots: CampPlot[];
+  // The camp's Action Board as last seen (read only; cards are checked off by note).
+  campBoard?: CampBoard | null;
   // The soil sampling run going on now (Soil tab).
   soilRun?: SoilRun | null;
   // The camp map from the hub (Map tab), as last seen.
@@ -83,7 +85,7 @@ export function loadFieldData(): FieldData {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return empty;
-    // Older versions kept a copy of the Action Board here; it stays with the hubs now.
+    // Older versions kept a copy of the Action Board here; it's campBoard now.
     const { board: _board, ...saved } = JSON.parse(raw) as Partial<FieldData> & { board?: unknown };
     return { ...empty, ...saved };
   } catch {
