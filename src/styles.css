@@ -6567,11 +6567,13 @@ button.log-hunt.active {
 
 .custom-tally-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  /* Wide enough for a name and its − 0 + without spilling into the next one. */
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
   gap: 6px;
 }
 
 .custom-tally-cell {
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6586,16 +6588,21 @@ button.log-hunt.active {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .custom-tally-input {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .custom-tally-input button {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   width: 22px;
@@ -6605,8 +6612,10 @@ button.log-hunt.active {
 }
 
 .custom-tally-input input {
-  width: 40px;
+  flex-shrink: 0;
+  width: 38px;
   padding: 3px 4px;
+  background: var(--fill-hover);
   text-align: center;
   -moz-appearance: textfield;
 }
@@ -8258,4 +8267,96 @@ button.getting-started-text small {
   margin: 4px 0;
   border: 0;
   border-top: 1px solid var(--border);
+}
+
+/* Trail Cameras › Bucks: when bucks move, September to January. */
+.rut-timing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rut-timing-head h3 {
+  margin: 0;
+}
+
+.rut-timing-answer {
+  margin: 8px 0 10px;
+  font-size: 14px;
+}
+
+.rut-grid-wrap {
+  overflow-x: auto;
+}
+
+.rut-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 12px;
+  table-layout: fixed;
+}
+
+.rut-grid thead th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: pre-line;
+  text-align: center;
+}
+
+.rut-grid thead th:first-child {
+  width: 92px;
+}
+
+.rut-grid th.best {
+  color: var(--accent);
+}
+
+.rut-grid tbody th {
+  display: grid;
+  padding-right: 6px;
+  text-align: left;
+  font-weight: 600;
+}
+
+.rut-grid tbody th small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.rut-grid td {
+  height: 30px;
+  border-radius: 6px;
+  text-align: center;
+}
+
+.rut-daylight td {
+  display: table-cell;
+  font-weight: 700;
+}
+
+.rut-daylight td small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.rut-daylight td.best {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  color: var(--accent);
+}
+
+.rut-daylight td.thin {
+  opacity: 0.45;
+}
+
+/* Deeper orange for more buck visits in that time and half month. */
+.rut-cell {
+  background: color-mix(in srgb, var(--accent) calc(var(--heat, 0) * 85%), var(--fill));
+  color: var(--text);
+  font-weight: 600;
 }

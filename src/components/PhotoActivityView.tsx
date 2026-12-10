@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 
-import { activityOf, buckSummary, visitsFrom } from '@/lib/photoActivity';
+import { activityOf, buckSummary, MIN_PERIOD_VISITS, RUT_PERIODS, rutTiming, TIME_BANDS, visitsFrom, type Visit } from '@/lib/photoActivity';
 import type { CameraPhoto, PhotoPlace } from '@/types/models';
 
 // Trail Cameras › Activity: deer from the tagged photos in view (the Photo
@@ -353,6 +353,8 @@ export function BucksView(props: {
         </div>
       </section>
 
+      <RutTimingCard visits={s.visits} seasons={s.rutSeasons} />
+
       {s.profiles.length > 0 && (
         <section className="activity-card">
           <h3>Named bucks</h3>
@@ -426,5 +428,99 @@ export function BucksView(props: {
         </table>
       </section>
     </div>
+  );
+}
+
+const seasonName = (y: number) => `${y}–${String(y + 1).slice(2)}`;
+
+// When bucks moved from September to January: each half month's share of buck
+// visits in daylight, and a grid of visits by time of day, so a jump in
+// daylight movement (late October, say) stands out. All seasons pool by date.
+function RutTimingCard({ visits, seasons }: { visits: Visit[]; seasons: number[] }) {
+  const [season, setSeason] = useState<number | null>(null);
+  const t = useMemo(() => rutTiming(visits, season), [visits, season]);
+  if (seasons.length === 0) return null;
+  const total = t.periods.reduce((n, p) => n + p.visits, 0);
+  const max = Math.max(1, ...t.grid.flat());
+  const share = (i: number) => (t.periods[i].known ? t.periods[i].daylight / t.periods[i].known : null);
+  const best = t.bestDaylight;
+  return (
+    <section className="activity-card rut-timing">
+      <div className="rut-timing-head">
+        <h3>When bucks move, September to January</h3>
+        {seasons.length > 1 && (
+          <select value={season ?? ''} onChange={(e) => setSeason(e.target.value ? Number(e.target.value) : null)} aria-label="Season">
+            <option value="">All seasons</option>
+            {seasons.map((y) => (
+              <option key={y} value={y}>
+                {seasonName(y)} season
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <p className="rut-timing-answer">
+        {total === 0
+          ? 'No buck visits from September to January in this season.'
+          : best !== null
+            ? <>
+                Most daylight movement: <strong>{RUT_PERIODS[best]}</strong>, {Math.round((share(best) ?? 0) * 100)}% of {t.periods[best].known} buck visits in daylight.
+              </>
+            : `Not enough buck visits yet to compare (a half month needs ${MIN_PERIOD_VISITS}).`}
+      </p>
+      <div className="rut-grid-wrap">
+        <table className="rut-grid">
+          <thead>
+            <tr>
+              <th />
+              {RUT_PERIODS.map((label, i) => (
+                <th key={label} className={i === best ? 'best' : ''}>
+                  {label.replace(' ', '\n')}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="rut-daylight">
+              <th title="Share of buck visits in daylight, dawn or dusk, by where the sun was at the camera">Daylight</th>
+              {t.periods.map((p, i) => {
+                const v = share(i);
+                return (
+                  <td
+                    key={i}
+                    className={`${i === best ? 'best' : ''}${p.known && p.known < MIN_PERIOD_VISITS ? ' thin' : ''}`}
+                    title={p.known ? `${RUT_PERIODS[i]}: ${p.daylight} of ${p.known} buck visits in daylight` : `${RUT_PERIODS[i]}: no buck visits`}
+                  >
+                    {v === null ? '–' : `${Math.round(v * 100)}%`}
+                    <small>{p.visits || ''}</small>
+                  </td>
+                );
+              })}
+            </tr>
+            {TIME_BANDS.map((band, r) => (
+              <tr key={band.label}>
+                <th title={band.hours}>
+                  {band.label}
+                  <small>{band.hours}</small>
+                </th>
+                {t.grid[r].map((n, i) => (
+                  <td
+                    key={i}
+                    className="rut-cell"
+                    style={{ '--heat': n / max } as CSSProperties}
+                    title={`${RUT_PERIODS[i]}, ${band.label.toLowerCase()} (${band.hours}): ${n} buck visit${n === 1 ? '' : 's'}`}
+                  >
+                    {n || ''}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="hint">
+        The small number under each share is that half month's buck visits; faded shares have fewer than {MIN_PERIOD_VISITS}. Visit counts follow how many cameras were out, so compare the daylight shares more than the counts.
+      </p>
+    </section>
   );
 }

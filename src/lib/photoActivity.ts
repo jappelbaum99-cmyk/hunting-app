@@ -217,6 +217,10 @@ export interface BuckSummary {
   hours: number[];
   places: { place: PhotoPlace; visits: number; daylight: number | null; named: string[] }[];
   profiles: BuckProfile[];
+  // Seasons with buck visits from September to January, newest first, for rutTiming.
+  rutSeasons: number[];
+  // The buck visits themselves, for rutTiming by season.
+  visits: Visit[];
 }
 
 function weekOf(time: number): number {
@@ -321,5 +325,87 @@ export function buckSummary(photos: CameraPhoto[], placeOf: (p: CameraPhoto) => 
       .map((r) => ({ place: r.place, visits: r.visits, daylight: r.known ? r.day / r.known : null, named: [...r.named].sort() }))
       .sort((a, b) => b.visits - a.visits),
     profiles: profiles.sort((a, b) => b.last - a.last || b.visits - a.visits),
+    rutSeasons: [...new Set(buckVisits.filter((v) => rutPeriodOf(v.start) !== null).map((v) => seasonOf(v.start)))].sort((a, b) => b - a),
+    visits: buckVisits,
   };
+}
+
+// ---------- When bucks move, September through January ----------
+
+// Half months from early September to late January, the hunting months.
+export const RUT_PERIODS = [
+  'Early Sep',
+  'Late Sep',
+  'Early Oct',
+  'Late Oct',
+  'Early Nov',
+  'Late Nov',
+  'Early Dec',
+  'Late Dec',
+  'Early Jan',
+  'Late Jan',
+] as const;
+
+// Times of day by the clock, morning first; night wraps past midnight.
+export const TIME_BANDS = [
+  { label: 'Dawn', hours: '5–8 AM', from: 5, to: 8 },
+  { label: 'Morning', hours: '8–11 AM', from: 8, to: 11 },
+  { label: 'Midday', hours: '11 AM–2 PM', from: 11, to: 14 },
+  { label: 'Afternoon', hours: '2–5 PM', from: 14, to: 17 },
+  { label: 'Evening', hours: '5–8 PM', from: 17, to: 20 },
+  { label: 'Night', hours: '8 PM–5 AM', from: 20, to: 29 },
+] as const;
+
+// Which half month (0 = early September … 9 = late January) a time falls in, or null outside them.
+export function rutPeriodOf(time: number): number | null {
+  const d = new Date(time);
+  const month = d.getMonth();
+  const half = d.getDate() <= 15 ? 0 : 1;
+  if (month >= 8) return (month - 8) * 2 + half;
+  if (month === 0) return 8 + half;
+  return null;
+}
+
+export function timeBandOf(time: number): number {
+  const h = new Date(time).getHours();
+  const hour = h < 5 ? h + 24 : h;
+  return TIME_BANDS.findIndex((b) => hour >= b.from && hour < b.to);
+}
+
+export interface RutTiming {
+  // Per half month: buck visits, those with a known sun position, and how many
+  // of those were in daylight (day or dawn/dusk twilight).
+  periods: { visits: number; known: number; daylight: number }[];
+  // Buck visits by time band (rows) and half month (columns).
+  grid: number[][];
+  // The half month with the most daylight share, among those with enough visits to say.
+  bestDaylight: number | null;
+}
+
+// Below this many buck visits a half month's daylight share isn't worth ranking.
+export const MIN_PERIOD_VISITS = 3;
+
+// When bucks moved from September to January, pooled by calendar date across
+// the seasons given (or one season), so "late October" means every late October.
+export function rutTiming(buckVisits: Visit[], season: number | null = null): RutTiming {
+  const periods = RUT_PERIODS.map(() => ({ visits: 0, known: 0, daylight: 0 }));
+  const grid = TIME_BANDS.map(() => RUT_PERIODS.map(() => 0));
+  for (const v of buckVisits) {
+    if (season !== null && seasonOf(v.start) !== season) continue;
+    const p = rutPeriodOf(v.start);
+    if (p === null) continue;
+    periods[p].visits += 1;
+    if (v.dayPart) {
+      periods[p].known += 1;
+      if (v.dayPart !== 'night') periods[p].daylight += 1;
+    }
+    grid[timeBandOf(v.start)][p] += 1;
+  }
+  let bestDaylight: number | null = null;
+  periods.forEach((row, i) => {
+    if (row.known < MIN_PERIOD_VISITS) return;
+    const best = bestDaylight === null ? null : periods[bestDaylight];
+    if (!best || row.daylight / row.known > best.daylight / best.known) bestDaylight = i;
+  });
+  return { periods, grid, bestDaylight };
 }

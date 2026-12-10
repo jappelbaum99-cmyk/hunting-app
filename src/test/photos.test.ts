@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { activityOf, buckSummary, visitsFrom } from '@/lib/photoActivity';
+import { activityOf, buckSummary, rutPeriodOf, rutTiming, timeBandOf, visitsFrom } from '@/lib/photoActivity';
 import { NO_FILTERS, photoPasses } from '@/lib/photoFilters';
 import { cameraPlaceAt, placeLabel, placeOf, type Places } from '@/lib/photoPlaces';
 import { doeOnlyToClear, doeOnlyUndated } from '@/lib/photos';
@@ -85,6 +85,37 @@ describe('Activity and bucks', () => {
     expect(big8.visits).toBe(2);
     expect(big8.seasons).toEqual([2025, 2026]);
     expect(big8.peakHours?.[0]).toBe(6);
+  });
+
+  it('sorts buck visits into half months, September to January, and times of day', () => {
+    expect(rutPeriodOf(new Date('2026-09-15T12:00:00').getTime())).toBe(0);
+    expect(rutPeriodOf(new Date('2026-10-16T12:00:00').getTime())).toBe(3);
+    expect(rutPeriodOf(new Date('2027-01-31T12:00:00').getTime())).toBe(9);
+    expect(rutPeriodOf(new Date('2027-02-01T12:00:00').getTime())).toBeNull();
+    expect(timeBandOf(new Date('2026-11-05T06:40:00').getTime())).toBe(0);
+    expect(timeBandOf(new Date('2026-11-05T23:30:00').getTime())).toBe(5);
+    expect(timeBandOf(new Date('2026-11-05T03:00:00').getTime())).toBe(5);
+  });
+
+  it('finds the half month bucks moved most in daylight', () => {
+    // Late October: three of four in daylight. Early November: one of three.
+    const timed = [
+      at('2026-10-20T07:30:00', [{ kind: 'buck', count: 1 }]),
+      at('2026-10-22T08:30:00', [{ kind: 'buck', count: 1 }]),
+      at('2026-10-25T17:00:00', [{ kind: 'buck', count: 1 }]),
+      at('2026-10-28T23:00:00', [{ kind: 'buck', count: 1 }]),
+      at('2026-11-02T08:00:00', [{ kind: 'buck', count: 1 }]),
+      at('2026-11-04T01:00:00', [{ kind: 'buck', count: 1 }]),
+      at('2026-11-06T22:00:00', [{ kind: 'buck', count: 1 }]),
+    ];
+    const s = buckSummary(timed, (p) => p.place!, spot);
+    const t = rutTiming(s.visits);
+    expect(t.periods[3]).toEqual({ visits: 4, known: 4, daylight: 3 });
+    expect(t.periods[4]).toEqual({ visits: 3, known: 3, daylight: 1 });
+    expect(t.bestDaylight).toBe(3);
+    expect(t.grid[5][4]).toBe(2);
+    expect(rutTiming(s.visits, 2025).periods[3].visits).toBe(0);
+    expect(s.rutSeasons).toEqual([2026]);
   });
 });
 
