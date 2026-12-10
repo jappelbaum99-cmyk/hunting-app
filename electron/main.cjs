@@ -287,6 +287,34 @@ async function writeLibraryPhoto(_event, rel, bytes) {
   }
 }
 
+// Every photo in the library (not the cached previews), as library paths with
+// forward slashes, for finding photos whose records point at the wrong place.
+async function listLibraryPhotos() {
+  if (!libraryRoot) throw new Error('No photo library yet');
+  const found = [];
+  const walk = async (folder, depth) => {
+    if (depth > 8) return;
+    for (const entry of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+      if (entry.name === '.previews') continue;
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) await walk(full, depth + 1);
+      else if (PHOTO_FILE.test(entry.name)) found.push(path.relative(libraryRoot, full).split(path.sep).join('/'));
+    }
+  };
+  await walk(libraryRoot, 0);
+  return found;
+}
+
+// Why a library photo won't show: 'missing' (no file there), 'empty' (0 bytes)
+// or 'damaged' (there, but not a picture that can be read), else 'ok'.
+async function checkLibraryPhoto(_event, rel) {
+  const file = inside(libraryRoot, rel);
+  const info = await fs.stat(file).catch(() => null);
+  if (!info) return 'missing';
+  if (info.size === 0) return 'empty';
+  return nativeImage.createFromPath(file).isEmpty() ? 'damaged' : 'ok';
+}
+
 function previewPath(rel) {
   return inside(path.join(libraryRoot, '.previews'), rel + '.jpg');
 }
@@ -477,6 +505,8 @@ app.whenReady().then(() => {
   ipcMain.handle('hub:libraryPhotoExists', libraryPhotoExists);
   ipcMain.handle('hub:writeLibraryPhoto', writeLibraryPhoto);
   ipcMain.handle('hub:moveLibraryPhoto', moveLibraryPhoto);
+  ipcMain.handle('hub:listLibraryPhotos', listLibraryPhotos);
+  ipcMain.handle('hub:checkLibraryPhoto', checkLibraryPhoto);
   ipcMain.handle('hub:trashLibraryPhotos', trashLibraryPhotos);
   ipcMain.handle('hub:detectorStatus', () => detector.status());
   ipcMain.handle('hub:downloadDetector', (event) =>

@@ -5,7 +5,7 @@ import { ConfirmDelete } from '@/components/ConfirmDelete';
 import { BucksView, LocationStats, PhotoActivityView } from '@/components/PhotoActivityView';
 import { Icon } from '@/components/Icon';
 import { cameraPlace, cameraPlaceAt, expectedPath, placeChoices, placeLabel, placeOf, propertyKey, propertyName, samePlace, spotKey, spotName, type Places } from '@/lib/photoPlaces';
-import { EMPTY_BELOW, judge, kindsOf, photoUrl, sameTally, TALLY_PRESETS, tallyOf } from '@/lib/photos';
+import { cameraFolder, EMPTY_BELOW, findMissingPhotos, judge, kindsOf, photoUrl, sameTally, TALLY_PRESETS, tallyOf } from '@/lib/photos';
 import { namedBucks, NO_FILTERS, photoPasses, type PhotoFilters } from '@/lib/photoFilters';
 import type { CameraPhoto, DeerKind, MapMarker, PhotoPlace, PhotoTally } from '@/types/models';
 import { CustomTally, PhotoFrame } from '@/components/camera/PhotoViewer';
@@ -385,18 +385,57 @@ export function CameraView(props: CameraViewProps) {
     const moves = misplaced;
     setBusy(`Moving ${moves.length} photos…`);
     const moved: CameraPhoto[] = [];
+    // Saved every 50 moves, so a move that's stopped (the hub closed) still
+    // leaves each record pointing at its file.
+    let unsaved: CameraPhoto[] = [];
     for (const { photo, to } of moves) {
       try {
         await hub.moveLibraryPhoto(photo.file, to);
         // Pin down its place too, so moving the camera later doesn't move it again.
-        moved.push({ ...photo, file: to, place: placeFor(photo) });
+        const record = { ...photo, file: to, place: placeFor(photo) };
+        moved.push(record);
+        unsaved.push(record);
       } catch {
         // Leave it where it is; it'll be tried again next time.
       }
-      if (moved.length % 50 === 0) setBusy(`Moving photos… ${moved.length} of ${moves.length}`);
+      if (unsaved.length >= 50) {
+        props.onSavePhotos(unsaved);
+        unsaved = [];
+        setBusy(`Moving photos… ${moved.length} of ${moves.length}`);
+      }
     }
-    props.onSavePhotos(moved);
+    if (unsaved.length) props.onSavePhotos(unsaved);
     setBusy(moved.length === moves.length ? null : `Moved ${moved.length} of ${moves.length}. The rest are open elsewhere or missing.`);
+  };
+  // Photos whose record points where there's no file: looks through the
+  // library for each one by name and points the record at it.
+  const [found, setFound] = useState<string | null>(null);
+  const findMissing = async () => {
+    const hub = window.hub;
+    if (!hub) return;
+    setFound(null);
+    setBusy('Looking for missing photos…');
+    try {
+      const files = await hub.listLibraryPhotos();
+      const onDisk = new Set(files);
+      const missing = props.photos.filter((p) => !p.deletedAt && !onDisk.has(p.file)).length;
+      const folderOf = (id: string) => {
+        const camera = everyCamera.find((c) => c.id === id);
+        return camera ? cameraFolder(camera) : null;
+      };
+      const fixed = findMissingPhotos(props.photos, files, folderOf);
+      if (fixed.length) props.onSavePhotos(fixed);
+      const left = missing - fixed.length;
+      setBusy(null);
+      setFound(
+        missing === 0
+          ? 'Every photo is where the hub expects it.'
+          : `Found ${fixed.length} of ${missing} missing photo${missing === 1 ? '' : 's'}.${left ? ` ${left} aren't in the photo library; import their card again to get them back.` : ''}`,
+      );
+    } catch (error) {
+      setBusy(null);
+      setFound(error instanceof Error ? error.message : String(error));
+    }
   };
   const emptiesToMove = misplaced.filter((m) => m.photo.status === 'empty' && !m.photo.file.includes('/Empty/')).length;
 
@@ -526,6 +565,12 @@ export function CameraView(props: CameraViewProps) {
             </>
           )}
           {busy && <p className="hint">{busy}</p>}
+          {window.hub && props.photos.length > 0 && (
+            <button className="link-button camera-find-missing" onClick={() => void findMissing()} disabled={!!busy}>
+              Find missing photos
+            </button>
+          )}
+          {found && <p className="hint">{found}</p>}
         </aside>
 
         <section className="camera-main">
@@ -716,7 +761,7 @@ export function CameraView(props: CameraViewProps) {
                   </p>
                 </div>
               ) : (
-                <PhotoFrame key={selected.id} photo={selected} alt={`Photo from ${cameraName(selected.cameraId)}`} showBoxes={boxesOn} />
+                <PhotoFrame key={selected.id} photo={selected} alt={`Photo from ${cameraName(selected.cameraId)}`} showBoxes={boxesOn} onFindMissing={() => void findMissing()} />
               )}
 
               <div className="viewer-bar viewer-top">

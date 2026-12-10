@@ -242,3 +242,33 @@ export function doeOnlyToClear(photos: CameraPhoto[], days: number, now = Date.n
     return Date.parse(p.reviewedAt) <= cutoff;
   });
 }
+
+// Photos whose file isn't where the record says (moved outside the hub, or a
+// move that was stopped before it was saved), matched to a file in the library
+// with the same name that no other photo claims. Several with that name: the
+// one in a folder named for the photo's camera. Returns the fixed records.
+export function findMissingPhotos(photos: CameraPhoto[], libraryFiles: string[], cameraFolderOf: (cameraId: string) => string | null): CameraPhoto[] {
+  const live = photos.filter((p) => !p.deletedAt);
+  const onDisk = new Set(libraryFiles);
+  const claimed = new Set(live.map((p) => p.file).filter((f) => onDisk.has(f)));
+  const byName = new Map<string, string[]>();
+  for (const file of libraryFiles) {
+    if (claimed.has(file)) continue;
+    const name = file.split('/').pop()!.toLowerCase();
+    byName.set(name, [...(byName.get(name) ?? []), file]);
+  }
+  const fixed: CameraPhoto[] = [];
+  for (const photo of live) {
+    if (onDisk.has(photo.file)) continue;
+    const name = photo.file.split('/').pop()!.toLowerCase();
+    let candidates = (byName.get(name) ?? []).filter((f) => !claimed.has(f));
+    if (candidates.length > 1) {
+      const folder = cameraFolderOf(photo.cameraId);
+      candidates = folder ? candidates.filter((f) => f.split('/').includes(folder)) : [];
+    }
+    if (candidates.length !== 1) continue;
+    claimed.add(candidates[0]);
+    fixed.push({ ...photo, file: candidates[0] });
+  }
+  return fixed;
+}

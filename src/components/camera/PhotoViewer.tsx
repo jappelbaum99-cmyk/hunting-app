@@ -151,8 +151,24 @@ export const MAX_ZOOM = 8;
 // The photo as large as the window allows, with MegaDetector's boxes on it
 // (unless turned off). Scroll to zoom in where the pointer is, drag to move
 // around, double-click to zoom in there or back out.
-export function PhotoFrame({ photo, alt, showBoxes }: { photo: CameraPhoto; alt: string; showBoxes: boolean }) {
+const BROKEN_TEXT: Record<'missing' | 'empty' | 'damaged' | 'unknown', string> = {
+  missing: "This photo's file isn't in the photo library where the hub expects it. It may have been moved or renamed outside the hub.",
+  empty: 'This photo file is empty (0 bytes). The copy from the card may not have finished; import that card again to get it back.',
+  damaged: "This photo file is there but can't be read as a picture. It may have been damaged on the camera's card.",
+  unknown: "This photo couldn't be shown.",
+};
+
+export function PhotoFrame({ photo, alt, showBoxes, onFindMissing }: { photo: CameraPhoto; alt: string; showBoxes: boolean; onFindMissing?(): void }) {
   const [ratio, setRatio] = useState(16 / 9);
+  // Why the picture didn't load, once it fails.
+  const [broken, setBroken] = useState<keyof typeof BROKEN_TEXT | null>(null);
+  const failed = () => {
+    setBroken('unknown');
+    void window.hub
+      ?.checkLibraryPhoto(photo.file)
+      .then((why) => setBroken(why === 'ok' ? 'unknown' : why))
+      .catch(() => undefined);
+  };
   const frameRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState({ scale: 1, x: 0, y: 0 });
   const zoomRef = useRef(zoom);
@@ -210,7 +226,7 @@ export function PhotoFrame({ photo, alt, showBoxes }: { photo: CameraPhoto; alt:
         onPointerCancel={() => (drag.current = null)}
       >
         <div className="photo-zoom" style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`, '--zoom': zoom.scale } as CSSProperties}>
-        <img src={photoUrl(photo.file)} alt={alt} draggable={false} onLoad={(e) => e.currentTarget.naturalHeight > 0 && setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)} />
+        <img src={photoUrl(photo.file)} alt={alt} draggable={false} onError={failed} onLoad={(e) => e.currentTarget.naturalHeight > 0 && setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)} />
         {showBoxes && (photo.detections ?? []).filter((d) => d.score >= EMPTY_BELOW).map((d, i) => (
           <span
             key={i}
@@ -223,6 +239,18 @@ export function PhotoFrame({ photo, alt, showBoxes }: { photo: CameraPhoto; alt:
           </span>
         ))}
         </div>
+        {broken && (
+          <div className="photo-broken" role="alert">
+            <Icon name="camera" size={28} />
+            <p>{BROKEN_TEXT[broken]}</p>
+            <code>{photo.file}</code>
+            {broken === 'missing' && onFindMissing && (
+              <button className="primary" onClick={onFindMissing}>
+                Find missing photos
+              </button>
+            )}
+          </div>
+        )}
         {zoom.scale > 1 && (
           <button className="zoom-readout" onClick={() => setZoom({ scale: 1, x: 0, y: 0 })} title="Back to the whole photo (or double-click)">
             {zoom.scale.toFixed(1)}× · Whole photo

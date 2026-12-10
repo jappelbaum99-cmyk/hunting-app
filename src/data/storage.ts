@@ -38,6 +38,8 @@ interface HubBridge {
   libraryPhotoExists(rel: string): Promise<boolean>;
   writeLibraryPhoto(rel: string, bytes: Uint8Array): Promise<boolean>;
   moveLibraryPhoto(from: string, to: string): Promise<void>;
+  listLibraryPhotos(): Promise<string[]>;
+  checkLibraryPhoto(rel: string): Promise<'ok' | 'missing' | 'empty' | 'damaged'>;
   // Sends photos to the Recycle Bin; returns the ones that are gone.
   trashLibraryPhotos(rels: string[]): Promise<string[]>;
   openLibraryFolder(rel?: string): Promise<string>;

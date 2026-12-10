@@ -8360,3 +8360,38 @@ button.getting-started-text small {
   color: var(--text);
   font-weight: 600;
 }
+
+/* A photo whose file is missing or can't be read: says why instead of a black frame. */
+.photo-broken {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  background: #15100c;
+  line-height: normal;
+  color: var(--text);
+  text-align: center;
+}
+
+.photo-broken p {
+  max-width: 440px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.photo-broken code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.camera-find-missing {
+  justify-self: start;
+  margin-top: 4px;
+  font-size: 12px;
+}

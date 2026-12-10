@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { activityOf, buckSummary, rutPeriodOf, rutTiming, timeBandOf, visitsFrom } from '@/lib/photoActivity';
 import { NO_FILTERS, photoPasses } from '@/lib/photoFilters';
 import { cameraPlaceAt, placeLabel, placeOf, type Places } from '@/lib/photoPlaces';
-import { doeOnlyToClear, doeOnlyUndated } from '@/lib/photos';
+import { doeOnlyToClear, doeOnlyUndated, findMissingPhotos } from '@/lib/photos';
 import { area, LAT, LNG, marker, P, photo, place } from '@/test/helpers';
 
 const NOW = Date.parse('2026-12-06T12:00:00');
@@ -127,5 +127,28 @@ describe('Photo filters', () => {
     expect(photoPasses(p, { ...NO_FILTERS, contents: ['doe'] }, spot(), NOW)).toBe(false);
     expect(photoPasses(p, { ...NO_FILTERS, contents: ['deer'] }, spot(), NOW)).toBe(true);
     expect(photoPasses(p, { ...NO_FILTERS, buckName: 'Big 8' }, spot(), NOW)).toBe(true);
+  });
+});
+
+describe('Finding missing photos', () => {
+  const T = '2026-10-26T14:57:00.000Z';
+  const folder = (id: string) => ({ rocky: 'Rocky Top', road: 'Longview Road' })[id] ?? null;
+
+  it('points a record at the file with its name that no other photo claims', () => {
+    const lost = photo('a', T, [], { cameraId: 'rocky', file: 'Possum Trot/Rocky Top/2026-10/2026-10-26_095700.jpg' });
+    const fine = photo('b', T, [], { cameraId: 'road', file: 'Possum Trot/High Longview Timber/Longview Road/2026-04/2026-04-14_231500.jpg' });
+    const files = [fine.file, 'Possum Trot/High Longview Timber/Rocky Top/2026-10/2026-10-26_095700.jpg'];
+    const fixed = findMissingPhotos([lost, fine], files, folder);
+    expect(fixed.map((p) => [p.id, p.file])).toEqual([['a', files[1]]]);
+  });
+
+  it("uses the camera's folder when two files share a name, and never takes another photo's file", () => {
+    const name = '2026-10-26_095700.jpg';
+    const lost = photo('a', T, [], { cameraId: 'rocky', file: `Old/Rocky Top/2026-10/${name}` });
+    const other = photo('b', T, [], { cameraId: 'road', file: `P/Longview Road/2026-10/${name}` });
+    const files = [other.file, `P/Spare/2026-10/${name}`, `P/Rocky Top/2026-10/${name}`];
+    expect(findMissingPhotos([lost, other], files, folder).map((p) => p.file)).toEqual([`P/Rocky Top/2026-10/${name}`]);
+    // Without a file in its camera's folder, a name shared by two files isn't guessed.
+    expect(findMissingPhotos([lost, other], files.slice(0, 2).concat(`P/Hogs/2026-10/${name}`), folder)).toEqual([]);
   });
 });
