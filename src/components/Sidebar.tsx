@@ -41,6 +41,9 @@ interface SidebarProps {
   // One-line summary for the Hunt Forecast card, e.g. "NW 8 mph · 2 good stands".
   forecastTeaser: string;
   onOpenForecast(): void;
+  // One-line summary for the Weather card (the family's station), e.g. "41° · NW 8 mph".
+  weatherTeaser: string;
+  onOpenWeather(): void;
   // One-line summary for the Trail Cameras card.
   cameraTeaser: string;
   onOpenCameras(): void;
@@ -269,6 +272,21 @@ export function Sidebar(props: SidebarProps) {
               <span className="forecast-card-text">
                 <span className="row-title">Hunt Forecast</span>
                 <span className="row-detail">{props.forecastTeaser}</span>
+              </span>
+              <span className="chevron" aria-hidden>
+                ›
+              </span>
+            </button>
+            <button className="forecast-card summary-card" onClick={props.onOpenWeather}>
+              <span className="forecast-card-icon" aria-hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 14.5V5a2.5 2.5 0 0 0-5 0v9.5a4 4 0 1 0 5 0Z" />
+                  <path d="M11.5 9v8M18 6h2M18 10h2" />
+                </svg>
+              </span>
+              <span className="forecast-card-text">
+                <span className="row-title">Weather</span>
+                <span className="row-detail">{props.weatherTeaser}</span>
               </span>
               <span className="chevron" aria-hidden>
                 ›

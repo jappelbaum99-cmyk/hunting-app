@@ -208,6 +208,18 @@ export async function publishBoard(camp: CampLink, boardText: string): Promise<v
   await updateDoc(doc(firebase().db, 'camps', camp.code), { boardText });
 }
 
+// The weather station's newest reading for the phones, packed as text (src/lib/station.ts).
+export async function publishWeather(camp: CampLink, weatherText: string): Promise<void> {
+  await userId();
+  await updateDoc(doc(firebase().db, 'camps', camp.code), { weatherText });
+}
+
+// Where phones can read the station themselves (cloudflare/weather-worker.js), or null for none.
+export async function publishWeatherAddress(camp: CampLink, address: string | null): Promise<void> {
+  await userId();
+  await updateDoc(doc(firebase().db, 'camps', camp.code), { weatherUrl: address ?? deleteField() });
+}
+
 // The camp map for the phones' Map tab, packed as text (src/lib/campMap.ts).
 export async function publishMap(camp: CampLink, mapText: string): Promise<void> {
   await userId();
@@ -220,6 +232,10 @@ export interface CampInfo {
   map: string | null;
   // The Action Board as packed text, if a partner's hub has published one.
   board: string | null;
+  // The weather station's newest reading as packed text, if a partner's hub has one.
+  weather: string | null;
+  // Where phones can read the station themselves.
+  weatherUrl: string | null;
   handled: Handled;
   plots: CampPlot[];
   ownerUid: string | null;
@@ -244,6 +260,8 @@ export function watchCampInfo(camp: CampLink, onInfo: (info: CampInfo) => void, 
             plots: (snap.get('plots') as CampPlot[] | undefined) ?? [],
             map: (snap.get('map') as string | undefined) ?? null,
             board: (snap.get('boardText') as string | undefined) ?? null,
+            weather: (snap.get('weatherText') as string | undefined) ?? null,
+            weatherUrl: (snap.get('weatherUrl') as string | undefined) ?? null,
             ownerUid: (snap.get('ownerUid') as string | undefined) ?? null,
             partners: (snap.get('partners') as string[] | undefined) ?? [],
             partnerRequests: (snap.get('partnerRequests') as Record<string, string> | undefined) ?? {},

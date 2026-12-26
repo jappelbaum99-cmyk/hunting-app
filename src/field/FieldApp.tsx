@@ -22,6 +22,9 @@ import { daySummary, HUNT_AUTO_END_MS, huntsByDay, isLive, otherAnimals, standSt
 import { NotesTab } from '@/field/NotesTab';
 import { CampInvite } from '@/field/CampInvite';
 import { SoilTab } from '@/field/SoilTab';
+import { StationCard, stationFresh } from '@/field/StationCard';
+import { useStationFeed } from '@/field/useStationFeed';
+import { WeatherTab } from '@/field/WeatherTab';
 import { useFieldWeather } from '@/field/useFieldWeather';
 import { SentBadge, SentTools, type SentStatus } from '@/field/SentTools';
 import { WalkCard } from '@/field/WalkCard';
@@ -34,7 +37,7 @@ import { harvestLine } from '@/lib/harvests';
 import { HarvestSection } from '@/field/HarvestSection';
 import type { CustomPinType, DeerBehavior, DeerKind, FieldPin, FieldTrack, HuntReport, HuntSpot, MarkerType, Sighting } from '@/types/models';
 
-type Tab = 'map' | 'hunt' | 'stands' | 'notes' | 'send';
+type Tab = 'map' | 'hunt' | 'stands' | 'weather' | 'notes' | 'send';
 
 // The map is a big download, so it loads on its own. It's fetched soon after
 // the page opens anyway, so the page saves it for use with no signal.
@@ -174,6 +177,12 @@ export function FieldApp() {
   const activeStand = data.stands.find((s) => s.id === active?.standId);
   const weather = useFieldWeather(activeStand ?? active?.spot ?? data.stands[0] ?? gps.fix);
 
+  // The camp's own weather station, if a hub is connected to one.
+  const [weatherDays, setWeatherDays] = useState(1);
+  const station = useStationFeed({ address: data.camp ? (data.weatherUrl ?? null) : null, weather: data.camp ? (data.campWeather ?? null) : null }, tab === 'weather' || tab === 'hunt', tab === 'weather' ? weatherDays : 1);
+  const stationIsFresh = stationFresh(station.feed?.reading.time, Date.now());
+  const stationCard = station.feed && <StationCard feed={station.feed} now={Date.now()} onMore={() => setTab('weather')} />;
+
   const saveReport = (report: HuntReport) =>
     setData((d) => ({ ...d, reports: d.reports.map((r) => (r.id === report.id ? { ...report, updatedAt: new Date().toISOString() } : r)) }));
 
@@ -285,7 +294,24 @@ export function FieldApp() {
 
       <main className="field-main">
         {gps.error && tab === 'hunt' && <p className="field-warn">{gps.error}</p>}
+        {/* Real readings first while they're fresh; the forecast first once they're old. */}
+        {tab === 'hunt' && stationIsFresh && stationCard}
         {tab === 'hunt' && <WeatherNow forecast={weather.forecast} offline={weather.offline} />}
+        {tab === 'hunt' && !stationIsFresh && stationCard}
+        {tab === 'weather' && (
+          <WeatherTab
+            feed={station.feed}
+            hasAddress={!!data.weatherUrl}
+            inCamp={!!data.camp}
+            loading={station.loading}
+            error={station.error}
+            online={sync.online}
+            days={weatherDays}
+            onDays={setWeatherDays}
+            onRefresh={station.refresh}
+            forecast={<WeatherNow forecast={weather.forecast} offline={weather.offline} />}
+          />
+        )}
         {tab === 'hunt' && (
           <HuntTab
             data={data}
@@ -367,6 +393,7 @@ export function FieldApp() {
             ['map', data.activeWalk ? 'track' : 'map', data.activeWalk ? 'Walking' : data.soilRun ? 'Sampling' : 'Map'],
             ['hunt', 'track', active ? 'Hunting' : 'Hunt'],
             ['stands', 'stand', 'Stands'],
+            ['weather', 'weather', 'Weather'],
             ['notes', 'clipboard', data.camp ? 'Board' : 'Notes'],
             ['send', data.camp ? 'camp' : 'send', `${data.camp ? 'Camp' : 'Send'}${unsent ? ` (${unsent})` : ''}`],
           ] as const satisfies readonly (readonly [Tab, IconName, string])[]

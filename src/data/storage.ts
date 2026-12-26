@@ -1,4 +1,5 @@
 import { DEFAULT_LEAD_DAYS } from '@/lib/schedules';
+import type { StationHour, StationInfo, StationNow } from '@/lib/station';
 import type { HubData, PhotoDetection } from '@/types/models';
 
 // Provided by electron/preload.cjs when running as the desktop app.
@@ -28,6 +29,17 @@ interface HubBridge {
   cancelTile(requestId: string): Promise<void>;
   tileCacheInfo(): Promise<{ count: number; bytes: number }>;
   clearTileCache(): Promise<void>;
+  // The family's Tempest weather station (electron/tempest.cjs). The token goes in
+  // once and never comes back out.
+  tempestStatus(): Promise<StationInfo | null>;
+  tempestConnect(token: string): Promise<StationInfo>;
+  tempestPick(stationId: number): Promise<StationInfo>;
+  tempestDisconnect(): Promise<void>;
+  tempestLatest(): Promise<StationNow | null>;
+  // Brings the saved hourly history up to now.
+  tempestSync(): Promise<void>;
+  tempestHistory(from: number, to: number): Promise<StationHour[]>;
+  tempestOpenTokens(): Promise<void>;
   // Trail camera photos (see electron/main.cjs). Reads only from folders picked
   // in the folder dialog; writes only inside the photo library.
   pickFolder(purpose: 'source' | 'library'): Promise<string | null>;

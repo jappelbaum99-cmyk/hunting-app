@@ -1,5 +1,5 @@
 // Electron main process: opens the hub window and owns the data file on disk.
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, shell } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -8,6 +8,7 @@ const { pathToFileURL } = require('node:url');
 const { autoUpdater } = require('electron-updater');
 const detector = require('./detector.cjs');
 const { createBackups } = require('./backups.cjs');
+const { createTempest } = require('./tempest.cjs');
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -58,6 +59,25 @@ async function saveData(_event, json) {
 }
 
 const backups = createBackups({ dataDir, dataFile });
+
+// The family's weather station (see tempest.cjs).
+const TEMPEST_TOKENS = 'https://tempestwx.com/settings/tokens';
+const tempest = createTempest({
+  settingsFile: () => path.join(app.getPath('userData'), 'tempest.json'),
+  weatherDir: () => path.join(dataDir(), 'weather'),
+  encrypt: (text) => {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows couldn't lock the token away safely, so it wasn't saved.");
+    return safeStorage.encryptString(text).toString('base64');
+  },
+  decrypt: (text) => {
+    try {
+      return safeStorage.decryptString(Buffer.from(text, 'base64'));
+    } catch {
+      throw new Error("The saved token can't be opened on this PC. Disconnect the station and paste the token again.");
+    }
+  },
+  fetch: (url, options) => net.fetch(url, options),
+});
 
 async function pickBackupFolder(event) {
   const win = BrowserWindow.fromWebContents(event.sender);
@@ -497,6 +517,14 @@ app.whenReady().then(() => {
   ipcMain.handle('hub:tileCacheInfo', tileCacheInfo);
   ipcMain.handle('hub:clearTileCache', clearTileCache);
   ipcMain.handle('hub:showDataFolder', () => shell.openPath(dataDir()));
+  ipcMain.handle('hub:tempestStatus', () => tempest.status());
+  ipcMain.handle('hub:tempestConnect', (_event, token) => tempest.connect(token));
+  ipcMain.handle('hub:tempestPick', (_event, stationId) => tempest.pick(stationId));
+  ipcMain.handle('hub:tempestDisconnect', () => tempest.disconnect());
+  ipcMain.handle('hub:tempestLatest', () => tempest.latest());
+  ipcMain.handle('hub:tempestSync', () => tempest.sync());
+  ipcMain.handle('hub:tempestHistory', (_event, from, to) => tempest.history(Number(from), Number(to)));
+  ipcMain.handle('hub:tempestOpenTokens', () => shell.openExternal(TEMPEST_TOKENS));
   ipcMain.handle('hub:pickFolder', pickFolder);
   ipcMain.handle('hub:defaultPhotoLibrary', () => defaultPhotoLibrary());
   ipcMain.handle('hub:setPhotoLibrary', setPhotoLibrary);

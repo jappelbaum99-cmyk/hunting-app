@@ -4,7 +4,8 @@ rules_version = '2';
 // A camp's document id is its code; knowing the code lets someone join.
 // Members (hunters) can read hunts, pins, stands, walks and notes in their camp
 // and change only their own. The camp document itself (pin types,
-// food plots, the phones' map and a read-only copy of the Action Board) is
+// food plots, the phones' map, the weather station's readings and a read-only
+// copy of the Action Board) is
 // readable by anyone with the code; phones check board cards off with notes.
 // Partners are the hubs that run the camp: the one that started it,
 // and any it or another partner approved. Only partners can write stands, or

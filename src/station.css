@@ -1,0 +1,249 @@
+/* Weather tab, on the hub and the phone page: the family's own station. */
+.station-view a {
+  color: inherit;
+}
+
+.station-name {
+  margin: 0 8px;
+  color: var(--muted);
+}
+
+.station-connect {
+  display: grid;
+  gap: 10px;
+  padding: 0 8px;
+  line-height: 1.45;
+}
+
+.station-connect p,
+.station-connect ol {
+  margin: 0;
+}
+
+.station-connect ol {
+  padding-left: 20px;
+}
+
+.station-connect .primary {
+  justify-self: start;
+}
+
+.station-token {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+.station-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 13px;
+}
+
+.station-temp {
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.station-now-wind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.station-now-wind .wind-mini {
+  color: #5ac8fa;
+}
+
+.station-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px 12px;
+  margin: 14px 0 0;
+}
+
+.station-facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.station-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.station-ranges {
+  display: flex;
+  gap: 6px;
+}
+
+.station-ranges button.active {
+  color: var(--text);
+  background: rgba(139, 90, 47, 0.55);
+}
+
+.station-chart {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--fill);
+}
+
+.station-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.station-plot {
+  position: relative;
+  padding-right: 68px;
+}
+
+.station-plot svg {
+  display: block;
+  width: 100%;
+  height: 96px;
+  overflow: visible;
+  touch-action: pan-y;
+}
+
+.station-plot path,
+.station-plot line {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.station-axis {
+  stroke: var(--border);
+}
+
+.station-line {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.station-bar {
+  fill: var(--accent);
+}
+
+.station-dots {
+  stroke: var(--muted);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.station-cross {
+  stroke: var(--muted);
+}
+
+.station-point {
+  stroke: var(--text);
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+
+.station-high,
+.station-low {
+  position: absolute;
+  right: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.station-high {
+  top: -3px;
+}
+
+.station-low {
+  bottom: -3px;
+}
+
+.station-times {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 68px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.station-days {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.station-days th,
+.station-days td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.station-days thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.station-days th:first-child {
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.station-card-now {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--fill);
+}
+
+.station-wind {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.station-days-block h2 {
+  margin: 8px 0 6px;
+  font-size: 15px;
+}
+
+/* Weather tab on the hub: where phones get the weather. */
+.station-phones {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 0 8px;
+  line-height: 1.45;
+}
+
+.station-phones h2,
+.station-phones p {
+  margin: 0;
+}
+
+.station-phones h2 {
+  font-size: 15px;
+}
+
+.station-phones form {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.station-phones-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

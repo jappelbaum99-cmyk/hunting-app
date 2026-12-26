@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FieldData } from '@/field/fieldData';
 import { sendHunt, sendNote, sendPin, sendTrack, watchHunts, watchCampInfo, watchStands } from '@/lib/camp';
 import { unpackCampBoard } from '@/lib/actionBoard';
+import { unpackCampWeather } from '@/lib/station';
 import { unpackCampMap } from '@/lib/campMap';
 
 const RETRY_MS = 30_000;
@@ -62,17 +63,18 @@ export function useCampSync(data: FieldData, setData: (update: (d: FieldData) =>
     if (!camp) return;
     return watchCampInfo(
       camp,
-      ({ pinTypes, handled, plots, map, board }) => {
+      ({ pinTypes, handled, plots, map, board, weather, weatherUrl }) => {
         // The map is only unpacked when it changed; a camp without one keeps the last.
         const fresh = map && map !== mapText.current ? unpackCampMap(map) : null;
         if (map) mapText.current = map;
         const freshBoard = board && board !== boardText.current ? unpackCampBoard(board) : null;
         if (board) boardText.current = board;
+        const campWeather = unpackCampWeather(weather);
         setData((d) => {
           const campBoard = freshBoard ?? d.campBoard ?? null;
           const open = new Set(campBoard?.cards.filter((c) => c.status !== 'done').map((c) => c.id));
           const notes = d.notes.filter((n) => !handled[n.id] && !(n.done && campBoard && !open.has(n.done)));
-          return { ...d, pinTypes, handled, plots, notes, ...(fresh ? { map: fresh } : {}), ...(freshBoard ? { campBoard: freshBoard } : {}) };
+          return { ...d, pinTypes, handled, plots, notes, weatherUrl, ...(fresh ? { map: fresh } : {}), ...(freshBoard ? { campBoard: freshBoard } : {}), ...(campWeather ? { campWeather } : {}) };
         });
       },
       setError,

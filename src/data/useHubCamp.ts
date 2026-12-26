@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { CampPlot } from '@/lib/actionBoard';
 import { MAX_CAMP_MAP_CHARS } from '@/lib/campMap';
-import { campUserId, publishBoard, publishHandled, publishMap, publishPinTypes, publishPlots, sendStand, type CampInfo, type Handled, watchCampInfo, watchHunts, watchNotes, watchPins, watchStands, watchTracks, type CampStand } from '@/lib/camp';
+import { campUserId, publishBoard, publishHandled, publishMap, publishPinTypes, publishPlots, publishWeather, sendStand, type CampInfo, type Handled, watchCampInfo, watchHunts, watchNotes, watchPins, watchStands, watchTracks, type CampStand } from '@/lib/camp';
+import { campWeatherToSend, unpackCampWeather, type StationHour, type StationInfo, type StationNow } from '@/lib/station';
 import type { CampLink, CustomPinType, FieldNote, FieldPin, FieldTrack, HuntReport } from '@/types/models';
 
 // Wait for edits to settle before publishing stands.
@@ -23,6 +24,8 @@ export function useHubCamp(
   mapText: string | null = null,
   // The Action Board for the phones (packed text), or null to leave it alone.
   boardText: string | null = null,
+  // This hub's weather station, if it's connected to one.
+  station: { info: StationInfo | null | undefined; now: StationNow | null; hours: StationHour[] } | null = null,
 ): { error: string | null; manager: boolean; uid: string | null; info: CampInfo | null } {
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState<Map<string, CampStand> | null>(null);
@@ -137,6 +140,20 @@ export function useHubCamp(
     }, PUBLISH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [camp?.code, manager, info !== null, boardText, campBoard]);
+
+  // The station's reading, at most every 15 minutes between all the partners' hubs.
+  const campWeather = info?.weather ?? null;
+  const lastReading = useRef(0);
+  useEffect(() => {
+    if (!manager || !camp || !info || !station?.now) return;
+    const next = campWeatherToSend(station.info, station.now, station.hours, unpackCampWeather(campWeather), Date.now());
+    if (!next || next.now.time === lastReading.current) return;
+    const timer = setTimeout(() => {
+      lastReading.current = next.now.time;
+      publishWeather(camp, JSON.stringify(next)).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    }, PUBLISH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [camp?.code, manager, info !== null, station?.now, station?.hours, campWeather]);
 
   return { error, manager, uid, info };
 }

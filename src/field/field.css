@@ -363,7 +363,7 @@ textarea {
   bottom: 0;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
   background: rgba(28, 19, 13, 0.95);
   backdrop-filter: blur(16px);
@@ -2395,4 +2395,34 @@ polyline.where-path {
   height: auto;
   margin: 8px auto;
   border-radius: 12px;
+}
+
+/* The camp's own weather station (Hunt tab, and its own Weather tab). */
+.station-card h2 {
+  font-size: 18px;
+}
+
+.station-card .field-warn,
+.station-view .field-warn {
+  margin: 0;
+}
+
+.station-card button {
+  align-self: flex-start;
+}
+
+.station-more {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.station-refresh {
+  padding: 8px 4px;
+  background: none;
+  color: var(--accent);
+}
+
+.station-ranges button {
+  flex: 1;
 }

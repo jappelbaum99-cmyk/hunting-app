@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { AlignPanel, completePoints } from '@/components/AlignPanel';
 import { DrawBar, EditBar, LineEditBar } from '@/components/DrawBar';
 import { ForecastPanel } from '@/components/ForecastPanel';
+import { WeatherPanel } from '@/components/WeatherPanel';
 import { StandTestPanel, type StandTestStep } from '@/components/StandTestPanel';
 import type { Moment } from '@/lib/standTest';
 import { ConfirmHost } from '@/components/ConfirmDialog';
@@ -34,6 +35,9 @@ import { usePartnerSync } from '@/data/usePartnerSync';
 import { useAutoOffline } from '@/map/useAutoOffline';
 import { isDesktop } from '@/data/storage';
 import { useForecast } from '@/data/useForecast';
+import { stationTeaser } from '@/lib/station';
+import { publishWeatherAddress } from '@/lib/camp';
+import { useStation } from '@/data/useStation';
 import { camerasFor, daylightBucks, FORECAST_USES_LOCAL_DATA, summarizeCameras } from '@/lib/deerActivity';
 import { useImageUrls } from '@/data/useImageUrls';
 import { countShared } from '@/lib/partnerSync';
@@ -141,6 +145,9 @@ export function App() {
   const [dataPath, setDataPath] = useState<string | null>(null);
   const imageUrls = useImageUrls(hub.overlays);
   const [forecastOpen, setForecastOpen] = useState(false);
+  // The family's own weather station.
+  const [weatherOpen, setWeatherOpen] = useState(false);
+  const station = useStation(weatherOpen);
   // Testing a stand spot from the Hunt Forecast: placing the spot, drawing the
   // deer's way, then the results; and the moment of a past sit shown on the map.
   // standId: testing a stand or blind you already have (its deer way is saved on it).
@@ -179,7 +186,7 @@ export function App() {
   // Land Management › Area Plans.
   const [plansOpen, setPlansOpen] = useState(false);
   // One sidebar view at a time: opening one closes the rest.
-  type SideView = 'summary' | 'board' | 'hunts' | 'land' | 'forecast';
+  type SideView = 'summary' | 'board' | 'hunts' | 'land' | 'forecast' | 'weather';
   const closeSideViews = () => {
     setSummaryOpen(false);
     setBoardOpen(false);
@@ -188,6 +195,7 @@ export function App() {
     setHuntsOpen(false);
     setPickingHarvestHunt(false);
     setForecastOpen(false);
+    setWeatherOpen(false);
     setForecastTime(null);
     setForecastSitId('now');
   };
@@ -200,6 +208,7 @@ export function App() {
     if (view === 'hunts') setHuntsOpen(true);
     if (view === 'land') setLandOpen(true);
     if (view === 'forecast') setForecastOpen(true);
+    if (view === 'weather') setWeatherOpen(true);
   };
   // Report id -> weather lookup state ('loading' or an error message).
   const [weatherStatus, setWeatherStatus] = useState<Record<string, string>>({});
@@ -282,7 +291,7 @@ export function App() {
       checkedNotes.length ? `${checkedNotes.length} board card${checkedNotes.length === 1 ? '' : 's'} checked off` : '',
     ].filter(Boolean);
     setNotice(`New from camp: ${parts.join(' and ')}${who ? ` from ${who}` : ''}.`);
-  }, hub.settings.customPinTypes, campHandled, campPlots, hub.loaded ? campMapText : null, hub.loaded ? campBoardText : null);
+  }, hub.settings.customPinTypes, campHandled, campPlots, hub.loaded ? campMapText : null, hub.loaded ? campBoardText : null, station);
 
   // Every property's maps kept saved on this PC in the background (desktop app).
   const autoOffline = useAutoOffline({ properties: hub.properties, layers, enabled: hub.settings.offlineAuto !== false, radiusM: hub.settings.offlineRadiusM });
@@ -815,8 +824,8 @@ export function App() {
   const { editing, editColor, snapRings, sightingViews, huntSpotViews, editTitle } = mapViews({ layers, hub, mode });
   // While a line is being edited its menu at the bottom is the only one.
   const editingLine = (mode.kind === 'edit' && mode.target === 'trail') || mode.kind === 'trailPick';
-  // Hunt Forecast and the Action Board get the wider sidebar.
-  const wideView = !settingsOpen && (forecastOpen || boardOpen);
+  // Hunt Forecast, Weather and the Action Board get the wider sidebar.
+  const wideView = !settingsOpen && (forecastOpen || weatherOpen || boardOpen);
   const shownWidth = wideView ? Math.min(wideWidth, Math.round(window.innerWidth * 0.6)) : sidebarWidth;
   const appClass = `app${selection && !editingLine ? ' has-detail' : ''}${alignDraft ? ' has-align' : ''}`;
   return (
@@ -986,6 +995,8 @@ export function App() {
               onOpenPlans={() => setPlansOpen(true)}
               onClose={() => setLandOpen(false)}
             />
+          ) : weatherOpen ? (
+            <WeatherPanel station={station} now={now} phones={{ address: camp.info?.weatherUrl ?? null, save: camp.manager && hub.settings.camp ? (address) => publishWeatherAddress(hub.settings.camp!, address) : null }} onClose={() => setWeatherOpen(false)} />
           ) : (
             forecastView
           )
@@ -1008,9 +1019,12 @@ export function App() {
         landTeaser={soilWaiting + soilDone === 0 ? 'Soil tests and area plans' : `Soil tests: ${soilTeaser}`}
         onOpenLand={() => openSideView('land')}
         onOpenForecast={() => openSideView('forecast')}
+        weatherTeaser={stationTeaser(station.info, station.now, now)}
+        onOpenWeather={() => openSideView('weather')}
         onOpenSettings={() => setSettingsOpen(!settingsOpen)}
         shortcuts={[
           { label: 'Hunt Forecast', words: 'wind weather stand picks best sits thermals scent', open: () => openSideView('forecast') },
+          { label: 'Weather', words: 'tempest station temperature rain wind gusts pressure humidity history', open: () => openSideView('weather') },
           { label: 'Test a stand spot', words: 'forecast new stand try spot', open: () => {
             openSideView('forecast');
             setStandTest({ step: 'spot', spot: null, route: [], standId: null });

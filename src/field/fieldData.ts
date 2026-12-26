@@ -2,6 +2,7 @@
 // over from the hub. Stored in the phone browser, so it all works with no signal.
 import type { CampBoard, CampPlot } from '@/lib/actionBoard';
 import type { CampMap } from '@/lib/campMap';
+import type { CampWeather } from '@/lib/station';
 import type { SoilRun } from '@/field/SoilTab';
 import type { CampLink, CompassPoint, CustomPinType, FieldNote, FieldPin, FieldTrack, HuntReport } from '@/types/models';
 
@@ -49,6 +50,10 @@ export interface FieldData {
   plots: CampPlot[];
   // The camp's Action Board as last seen (read only; cards are checked off by note).
   campBoard?: CampBoard | null;
+  // The camp's weather station as last seen, from a hub connected to it.
+  campWeather?: CampWeather | null;
+  // Where this phone can read the station itself, any time it has signal.
+  weatherUrl?: string | null;
   // The soil sampling run going on now (Soil tab).
   soilRun?: SoilRun | null;
   // The camp map from the hub (Map tab), as last seen.
