@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 
 import { Compass } from '@/components/Compass';
 import type { StandRating } from '@/lib/standRating';
+import type { StationPin } from '@/lib/station';
 import { acresOf, areasToFeatures, boundsOf, closestOnLine, formatAcres, offsetPosition, propertiesToFeatures } from '@/lib/geo';
 import { findSnap, type Snap } from '@/lib/snap';
 import { areaLook, areaTypeInfo, dashFor, LABEL_KINDS, markerStyle, outlineLook, propertyColor } from '@/lib/styles';
@@ -116,7 +117,10 @@ interface MapViewProps {
   // New spots hunted from that aren't stands; clicking opens the latest hunt there.
   huntSpots: HuntSpotView[];
   // The family's weather station, with its newest reading in words for the popout.
-  station: { at: [number, number]; name: string; temp: string; rain: string; age: string } | null;
+  station: StationPin | null;
+  // Its pin can be dragged right now.
+  stationUnlocked: boolean;
+  onStationMoved(position: Position): void;
   onStationClick(): void;
   // Shown as an arrow on the compass when known.
   windFromDeg: number | null;
@@ -1370,11 +1374,15 @@ export function MapView(props: MapViewProps) {
         const el = existing ?? document.createElement('div');
         el.classList.add('station-pin');
         el.setAttribute('role', 'button');
-        el.setAttribute('aria-label', `${item.name} weather station: ${item.temp}, ${item.rain}`);
+        el.setAttribute('aria-label', `${item.name} weather station: ${item.lightning ? `${item.lightning}, ` : ''}${item.temp}, ${item.wind}, ${item.rain}`);
         el.tabIndex = 0;
-        if (!existing) el.innerHTML = `<span class="station-pin-dot">${iconSvg('weather', 15)}</span><span class="station-pop"><strong></strong><span class="station-pop-temp"></span><span></span><span class="station-pop-age"></span></span>`;
+        if (!existing) el.innerHTML = `<span class="station-pin-wind"></span><span class="station-pin-dot">${iconSvg('weather', 15)}</span><span class="station-pop"><strong></strong><span class="station-pop-alert"></span><span class="station-pop-temp"></span><span></span><span></span><span class="station-pop-age"></span></span>`;
+        const arrow = el.querySelector<HTMLElement>('.station-pin-wind')!;
+        arrow.hidden = item.windTo === null;
+        arrow.style.transform = `rotate(${item.windTo ?? 0}deg)`;
         const words = el.querySelectorAll('.station-pop > *');
-        [item.name, item.temp, item.rain, item.age].forEach((text, i) => (words[i].textContent = text));
+        [item.name, item.lightning ?? '', item.temp, item.wind, item.rain, item.age].forEach((text, i) => (words[i].textContent = text));
+        el.classList.toggle('station-pin-alert', !!item.lightning);
         return el;
       },
       { anchor: 'center' },
@@ -1387,9 +1395,18 @@ export function MapView(props: MapViewProps) {
         };
         el.addEventListener('click', open);
         el.addEventListener('keydown', (event) => event.key === 'Enter' && open(event));
+        marker.on('dragend', () => {
+          const { lng, lat } = marker.getLngLat();
+          latest.current.onStationMoved([lng, lat]);
+        });
       },
     );
-  }, [stationKey, readyTick]);
+    // Stays put unless it was unlocked to move it.
+    for (const marker of stationElement.current.values()) {
+      marker.setDraggable(props.stationUnlocked);
+      marker.getElement().classList.toggle('station-pin-unlocked', props.stationUnlocked);
+    }
+  }, [stationKey, props.stationUnlocked, readyTick]);
 
   // Map images, drawn above the base maps and under property lines.
   useEffect(() => {

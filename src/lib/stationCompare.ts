@@ -2,6 +2,7 @@
 // apart they are, and the forecast corrected by what the station usually shows.
 import { mainWind, type StationHour } from '@/lib/station';
 import { metersBetween } from '@/lib/trails';
+import type { ForecastRow, Said, TempestForecast } from '@/lib/tempestForecast';
 import { usualAt, type UsualWeather } from '@/lib/usualWeather';
 import { type Forecast, type ForecastHour } from '@/lib/weather';
 
@@ -12,6 +13,13 @@ const NEAR_M = 5 * 1609;
 // Corrections come from the last two weeks, once there are enough days to trust.
 const BIAS_DAYS = 14;
 const MIN_BIAS_DAYS = 5;
+// Tempest's temperatures take over once they've come closer over about two weeks
+// of hours, by enough not to be luck. Past three days ahead they aren't checked.
+const PROVE_WINDOW = 21 * DAY;
+const PROVE_HOURS = 300;
+const PROVE_BY_F = 0.25;
+const TEMPEST_AHEAD = 72 * HOUR;
+const TEMPEST_STALE = 3 * HOUR;
 // Below this the wind wanders, so its direction isn't compared.
 const STEADY_MPH = 3;
 
@@ -60,21 +68,26 @@ export function comparePairs(hours: StationHour[], model: Forecast, from: number
 export interface LineHour {
   time: number;
   station: StationHour | null;
-  model: { tempF: number; windMph: number; pressureHpa: number; rainIn: number } | null;
+  model: { tempF: number; windMph: number; pressureHpa: number; rainIn: number; humidity: number; sunWm2: number | null } | null;
+  // What Tempest's forecast had said about a day ahead.
+  tempest: Said | null;
   usual: { tempF: number; windMph: number } | null;
 }
 
-export function hourlyLines(hours: StationHour[], forecast: Forecast | null, usual: UsualWeather | null, start: number, end: number): LineHour[] {
+export function hourlyLines(hours: StationHour[], forecast: Forecast | null, usual: UsualWeather | null, start: number, end: number, log: ForecastRow[] = []): LineHour[] {
   const measured = new Map(hours.map((h) => [h.time, h]));
   const estimated = new Map(forecast?.hours.map((h) => [h.time, h]) ?? []);
+  const said = new Map(log.map((r) => [r.time, r.tempest]));
   const out: LineHour[] = [];
   for (let time = start; time <= end; time += HOUR) {
     const a = estimated.get(time);
     const b = estimated.get(time + HOUR);
+    const [t, u] = [said.get(time), said.get(time + HOUR)];
     out.push({
       time,
       station: measured.get(time) ?? null,
-      model: a && b ? { tempF: (a.tempF + b.tempF) / 2, windMph: (a.windMph + b.windMph) / 2, pressureHpa: (a.pressureHpa + b.pressureHpa) / 2, rainIn: b.precipIn } : null,
+      model: a && b ? { tempF: (a.tempF + b.tempF) / 2, windMph: (a.windMph + b.windMph) / 2, pressureHpa: (a.pressureHpa + b.pressureHpa) / 2, rainIn: b.precipIn, humidity: (a.humidity + b.humidity) / 2, sunWm2: b.sunWm2 ?? null } : null,
+      tempest: t && u ? { tempF: middle(t.tempF, u.tempF), windMph: middle(t.windMph, u.windMph), rainIn: t.rainIn } : null,
       usual: usualAt(usual, time),
     });
   }
@@ -133,23 +146,58 @@ export function summarize(pairs: ComparePair[]): CompareSummary | null {
   };
 }
 
+export interface TempContest {
+  // Hours checked, of those needed before switching.
+  hours: number;
+  needed: number;
+  // Average miss about a day ahead, in degrees.
+  tempest: number;
+  corrected: number;
+  useTempest: boolean;
+}
+
+// Tempest's day-ahead temperatures against the public weather's as the Hunt
+// Forecast would have corrected them that day, from only what was known then.
+export function tempContest(log: ForecastRow[], hours: StationHour[], model: Forecast, now: number): TempContest | null {
+  const pairs = comparePairs(hours, model, -Infinity, now).filter((p) => p.station.tempF !== null);
+  const real = new Map(pairs.map((p) => [p.time, p.station.tempF!]));
+  const byClock = Array.from({ length: 24 }, () => [] as { time: number; off: number }[]);
+  for (const p of pairs) byClock[new Date(p.time).getHours()].push({ time: p.time, off: p.station.tempF! - p.model.tempF });
+  const tempest: number[] = [];
+  const corrected: number[] = [];
+  for (const r of log) {
+    const was = real.get(r.time);
+    if (was === undefined || r.time < now - PROVE_WINDOW || r.tempest.tempF === null || r.model.tempF === null) continue;
+    const known = byClock[new Date(r.time).getHours()].filter((x) => x.time <= r.madeAt && x.time > r.madeAt - BIAS_DAYS * DAY);
+    if (known.length < MIN_BIAS_DAYS) continue;
+    tempest.push(Math.abs(r.tempest.tempF - was));
+    corrected.push(Math.abs(r.model.tempF + mean(known.map((x) => x.off)) - was));
+  }
+  if (!tempest.length) return null;
+  const [t, c] = [mean(tempest), mean(corrected)];
+  return { hours: tempest.length, needed: PROVE_HOURS, tempest: t, corrected: c, useTempest: tempest.length >= PROVE_HOURS && c - t >= PROVE_BY_F };
+}
+
 // The forecast as it should turn out at the station: measured temperature and
 // rain for the hours gone by, and coming temperatures moved by how far off
 // Open-Meteo has lately been at that time of day. Wind is left alone: a station
 // near the ground or a building reads lighter than a stand. Null without enough
-// days to go by.
-export function localForecast(forecast: Forecast, hours: StationHour[], model: Forecast, now: number): Forecast | null {
+// days to go by. With `tempest` (once tempContest favors it), its temperatures are
+// used for the next three days.
+export function localForecast(forecast: Forecast, hours: StationHour[], model: Forecast, now: number, tempest: TempestForecast | null = null): Forecast | null {
   const pairs = comparePairs(hours, model, now - BIAS_DAYS * DAY, now).filter((p) => p.station.tempF !== null);
   const byClock = Array.from({ length: 24 }, () => [] as number[]);
   for (const p of pairs) byClock[new Date(p.time).getHours()].push(p.station.tempF! - p.model.tempF);
   if (byClock.some((l) => l.length < MIN_BIAS_DAYS)) return null;
   const byTime = new Map(hours.map((h) => [h.time, h]));
+  const said = new Map(tempest && now - tempest.fetchedAt < TEMPEST_STALE ? tempest.hours.filter((h) => h.time <= now + TEMPEST_AHEAD).map((h) => [h.time, h.tempF]) : []);
   return {
     ...forecast,
+    tempestTemps: said.size > 0,
     hours: forecast.hours.map((h) => {
       const measured = h.time <= now ? measuredAt(byTime, h.time, now) : null;
       const usual = h.tempF + mean(byClock[new Date(h.time).getHours()]);
-      return { ...h, tempF: measured?.tempF ?? usual, precipIn: measured?.rainIn ?? h.precipIn };
+      return { ...h, tempF: measured?.tempF ?? said.get(h.time) ?? usual, precipIn: measured?.rainIn ?? h.precipIn };
     }),
   };
 }

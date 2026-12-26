@@ -35,11 +35,12 @@ import { usePartnerSync } from '@/data/usePartnerSync';
 import { useAutoOffline } from '@/map/useAutoOffline';
 import { isDesktop } from '@/data/storage';
 import { useForecast } from '@/data/useForecast';
-import { STATION_STALE_MS, stationPin, stationPressure, stationTeaser } from '@/lib/station';
-import { localForecast, nearStation } from '@/lib/stationCompare';
+import { STATION_STALE_MS, stationPin, stationPressure, stationTeaser, withSpot } from '@/lib/station';
+import { localForecast, nearStation, tempContest } from '@/lib/stationCompare';
 import { publishWeatherAddress } from '@/lib/camp';
 import { useModelWeather } from '@/data/useModelWeather';
 import { useStation } from '@/data/useStation';
+import { useTempestForecast } from '@/data/useTempestForecast';
 import { camerasFor, daylightBucks, FORECAST_USES_LOCAL_DATA, summarizeCameras } from '@/lib/deerActivity';
 import { useImageUrls } from '@/data/useImageUrls';
 import { countShared } from '@/lib/partnerSync';
@@ -149,7 +150,42 @@ export function App() {
   const [forecastOpen, setForecastOpen] = useState(false);
   // The family's own weather station.
   const [weatherOpen, setWeatherOpen] = useState(false);
-  const station = useStation(weatherOpen);
+  const rawStation = useStation(weatherOpen);
+  const stationSpots = hub.settings.stationSpots;
+  const stationInfo = useMemo(() => withSpot(rawStation.info, stationSpots), [rawStation.info, stationSpots]);
+  const station = { ...rawStation, info: stationInfo };
+  const [stationUnlocked, setStationUnlocked] = useState(false);
+  // Locks again when the Weather tab closes.
+  useEffect(() => {
+    if (!weatherOpen) setStationUnlocked(false);
+  }, [weatherOpen]);
+  const moveStation = (at: Position | null) => {
+    if (!stationInfo) return;
+    const { [stationInfo.stationId]: _was, ...others } = hub.settings.stationSpots ?? {};
+    hub.saveSettings({ ...hub.settings, stationSpots: at ? { ...others, [stationInfo.stationId]: { lng: at[0], lat: at[1] } } : others });
+  };
+  const stationPlace = {
+    known: typeof stationInfo?.lat === 'number',
+    moved: !!stationInfo && !!stationSpots?.[stationInfo.stationId],
+    unlocked: stationUnlocked,
+    onUnlock: (on: boolean) => {
+      setStationUnlocked(on);
+      if (!on) return;
+      let at: [number, number] | null = typeof stationInfo?.lat === 'number' && typeof stationInfo.lng === 'number' ? [stationInfo.lng, stationInfo.lat] : null;
+      if (!at) {
+        // Tempest doesn't say where it is: start it in the middle of the map.
+        const b = mapRef.current?.getBounds();
+        if (!b) return;
+        at = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+        moveStation(at);
+      }
+      mapRef.current?.flyTo(at[0], at[1]);
+    },
+    onReset: () => {
+      moveStation(null);
+      setStationUnlocked(false);
+    },
+  };
   // Testing a stand spot from the Hunt Forecast: placing the spot, drawing the
   // deer's way, then the results; and the moment of a past sit shown on the map.
   // standId: testing a stand or blind you already have (its deer way is saved on it).
@@ -224,14 +260,25 @@ export function App() {
     forecastOpen,
   );
   // Trail camera deer visits for the activity score, recounted when photos, pins or the property change.
-  // The public weather at the station, to hold its readings against.
-  const model = useModelWeather(station.info, weatherOpen || forecastOpen);
+  // The public weather at the station, to hold its readings against. Kept up even
+  // with Weather closed, so the record of how the forecasts did has no gaps.
+  const model = useModelWeather(station.info, true);
+  const tempestForecast = useTempestForecast(station.info?.stationId ?? null, model.forecast);
   const [forecastLng, forecastLat] = forecastLocation(forecastProperty, hub.properties, hub.markers);
   const stationNearby = nearStation(station.info, forecastLng, forecastLat);
+  // Tempest's temperatures take over once they've proven closer than the corrected public ones.
+  const contest = useMemo(() => (model.forecast ? tempContest(tempestForecast.log, station.hours, model.forecast, Date.now()) : null), [tempestForecast.log, model.forecast, station.hours]);
+  const provenTempest = contest?.useTempest ? tempestForecast.forecast : null;
   const localWeather = useMemo(
-    () => (stationNearby && forecastState.status === 'ready' && model.forecast ? localForecast(forecastState.forecast, station.hours, model.forecast, Date.now()) : null),
-    [stationNearby, forecastState, model.forecast, station.hours],
+    () => (stationNearby && forecastState.status === 'ready' && model.forecast ? localForecast(forecastState.forecast, station.hours, model.forecast, Date.now(), provenTempest) : null),
+    [stationNearby, forecastState, model.forecast, station.hours, provenTempest],
   );
+  // The Hunt Forecast shows the temperatures its score goes by once they're Tempest's.
+  const shownForecast = useMemo(() => {
+    if (!localWeather?.tempestTemps || forecastState.status !== 'ready') return forecastState;
+    const temps = new Map(localWeather.hours.map((h) => [h.time, h.tempF]));
+    return { ...forecastState, forecast: { ...forecastState.forecast, hours: forecastState.forecast.hours.map((h) => ({ ...h, tempF: temps.get(h.time) ?? h.tempF })) } };
+  }, [localWeather, forecastState]);
   const cameraSummary = useMemo(
     () => summarizeCameras(hub.photos, camerasFor(hub.markers, forecastPropertyId), Date.now()),
     [hub.photos, hub.markers, forecastPropertyId],
@@ -648,6 +695,8 @@ export function App() {
 
   // Stand picks for the chosen sit (or now), from each stand's good winds.
   const now = Date.now();
+  // What the station reads, where it speaks for the property the forecast is for.
+  const measured = stationNearby && station.info && station.now && now - station.now.time < STATION_STALE_MS ? { name: station.info.name, reading: station.now, hours: station.hours, pressure: stationPressure(station.now, station.hours) } : null;
   const { forecast, ratingHour, thermal, forecastSits, ratedStands, standRatings, coneStands, activity, opportunities, forecastTeaser, bestSits } = standPicks({
     hub, forecastState, forecastProperty, forecastPropertyId, forecastTime, forecastSitId, forecastOpen, sitTimes, elevationTick, sitRatingCache, selection, coneGroups, cameraSummary, now, localForecast: localWeather,
   });
@@ -721,9 +770,10 @@ export function App() {
         setSelection(null);
         setStandTest({ step: 'spot', spot: null, route: [], standId: null });
       }}
-      state={forecastState}
+      state={shownForecast}
+      tempest={localWeather?.tempestTemps ? contest : null}
       place={(forecastProperty ?? hub.properties[0]) ? `the middle of ${(forecastProperty ?? hub.properties[0]).name}` : hub.markers.length ? 'the middle of your pins' : 'the middle of the map'}
-      measured={stationNearby && station.info && station.now && now - station.now.time < STATION_STALE_MS ? { name: station.info.name, reading: station.now, pressure: stationPressure(station.now, station.hours) } : null}
+      measured={measured}
       properties={hub.properties}
       propertyId={forecastPropertyId}
       sits={forecastSits}
@@ -1008,7 +1058,7 @@ export function App() {
               onClose={() => setLandOpen(false)}
             />
           ) : weatherOpen ? (
-            <WeatherPanel station={station} now={now} model={model} phones={{ address: camp.info?.weatherUrl ?? null, save: camp.manager && hub.settings.camp ? (address) => publishWeatherAddress(hub.settings.camp!, address) : null }} onClose={() => setWeatherOpen(false)} />
+            <WeatherPanel station={station} place={stationPlace} now={now} model={model} tempest={tempestForecast} phones={{ address: camp.info?.weatherUrl ?? null, save: camp.manager && hub.settings.camp ? (address) => publishWeatherAddress(hub.settings.camp!, address) : null }} onClose={() => setWeatherOpen(false)} />
           ) : (
             forecastView
           )
@@ -1031,7 +1081,7 @@ export function App() {
         landTeaser={soilWaiting + soilDone === 0 ? 'Soil tests and area plans' : `Soil tests: ${soilTeaser}`}
         onOpenLand={() => openSideView('land')}
         onOpenForecast={() => openSideView('forecast')}
-        weatherTeaser={stationTeaser(station.info, station.now, now)}
+        weatherTeaser={stationTeaser(station.info, station.now, now, station.hours)}
         onOpenWeather={() => openSideView('weather')}
         onOpenSettings={() => setSettingsOpen(!settingsOpen)}
         shortcuts={[
@@ -1115,7 +1165,9 @@ export function App() {
           standTest={testing ? { spot: testing.spot, route: testing.step === 'route' ? [] : testing.route } : null}
           sightings={sightingViews}
           huntSpots={huntSpotViews}
-          station={stationPin(station.info, station.now, now)}
+          station={stationPin(station.info, station.now, now, station.hours)}
+          stationUnlocked={stationUnlocked}
+          onStationMoved={moveStation}
           onStationClick={() => openSideView('weather')}
           windFromDeg={testing && testMoment ? testMoment.hour.windFromDeg : (ratingHour?.windFromDeg ?? null)}
           selection={selection}
@@ -1403,6 +1455,7 @@ export function App() {
           hub={hub}
           forecast={forecast}
           forecastTime={forecastTime}
+          measured={measured}
           now={now}
           layers={layers}
           autoOffline={autoOffline}

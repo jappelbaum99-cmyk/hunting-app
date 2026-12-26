@@ -5,6 +5,7 @@ import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 
 import { burnProblem, burnWindows, PLAN_KINDS, PLAN_STATUSES, TIMBER_PRACTICES } from '@/lib/plans';
+import { agoText, type StationNow } from '@/lib/station';
 import { compassPointOf } from '@/lib/standRating';
 import type { Forecast } from '@/lib/weather';
 import {
@@ -70,6 +71,12 @@ export function PlansField({ plans, placeLabel, onAddPlan, onOpenPlan }: { plans
   );
 }
 
+// The family's weather station, when the forecast's place is near it and it's reading.
+export interface MeasuredHere {
+  name: string;
+  reading: StationNow;
+}
+
 interface PlanEditorProps {
   plan: Plan;
   // The section or area it's for, e.g. "North Ridge".
@@ -77,6 +84,8 @@ interface PlanEditorProps {
   // "section" or "area", for the zoom button.
   placeLabel: string;
   forecast: Forecast | null;
+  measured: MeasuredHere | null;
+  now: number;
   onChange(plan: Plan): void;
   onDelete(id: string): void;
   // Back to the place's panel.
@@ -122,7 +131,7 @@ export function PlanEditor(props: PlanEditorProps) {
           <input type="date" value={plan.targetDate ?? ''} onChange={(e) => set({ targetDate: e.target.value || null })} />
         </Field>
 
-        {plan.burn && <BurnFields burn={plan.burn} forecast={props.forecast} onChange={(burn) => set({ burn })} />}
+        {plan.burn && <BurnFields burn={plan.burn} forecast={props.forecast} measured={props.measured} now={props.now} onChange={(burn) => set({ burn })} />}
         {plan.timber && <TimberFields timber={plan.timber} onChange={(timber) => set({ timber })} />}
 
         <Checklist plan={plan} onChange={(tasks) => set({ tasks })} />
@@ -150,7 +159,7 @@ export function PlanEditor(props: PlanEditorProps) {
   );
 }
 
-function BurnFields({ burn, forecast, onChange }: { burn: BurnDetails; forecast: Forecast | null; onChange(b: BurnDetails): void }) {
+function BurnFields({ burn, forecast, measured, now, onChange }: { measured: MeasuredHere | null; now: number; burn: BurnDetails; forecast: Forecast | null; onChange(b: BurnDetails): void }) {
   const set = (patch: Partial<BurnDetails>) => onChange({ ...burn, ...patch });
   const toggleWind = (point: CompassPoint) => {
     const goodWinds = burn.goodWinds.includes(point)
@@ -190,8 +199,34 @@ function BurnFields({ burn, forecast, onChange }: { burn: BurnDetails; forecast:
         <NumberRange low={burn.minHumidity} high={burn.maxHumidity} onChange={(minHumidity, maxHumidity) => set({ minHumidity, maxHumidity })} />
       </Field>
 
+      {measured && <BurnNow burn={burn} measured={measured} now={now} />}
       <BurnDays burn={burn} forecast={forecast} />
     </>
+  );
+}
+
+// What the station reads now, against the plan's limits.
+function BurnNow({ burn, measured: { name, reading: r }, now }: { burn: BurnDetails; measured: MeasuredHere; now: number }) {
+  const outside = (n: number | null, low: number, high: number, what: string) => (n === null || (n >= low && n <= high) ? [] : [`${what} is ${n < low ? 'below' : 'above'} this plan's ${low}–${high}`]);
+  const problems = [...outside(r.humidity, burn.minHumidity, burn.maxHumidity, 'Humidity'), ...outside(r.windMph === null ? null : Math.round(r.windMph), burn.minWindMph, burn.maxWindMph, 'Wind')];
+  return (
+    <Field label="Measured now" hint="A station near the ground or trees reads lighter wind than open ground, so check the wind where you're burning.">
+      <p className="burn-now">
+        <strong>
+          {r.humidity === null ? '' : `${r.humidity}% humidity · `}
+          {r.windMph === null ? 'wind unknown' : r.windMph < 0.5 ? 'calm' : `${r.windFromDeg === null ? '' : `${compassPointOf(r.windFromDeg)} `}${Math.round(r.windMph)} mph`}
+          {r.gustMph !== null && r.gustMph >= 1 ? `, gusts ${Math.round(r.gustMph)}` : ''}
+        </strong>
+        <span className="muted">
+          {name}, {agoText(r.time, now)}
+        </span>
+      </p>
+      {problems.map((p) => (
+        <p key={p} className="hint warn">
+          {p}.
+        </p>
+      ))}
+    </Field>
   );
 }
 

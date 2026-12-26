@@ -206,7 +206,8 @@
   font-weight: 700;
 }
 
-.station-days-block h2 {
+.station-days-block h2,
+.station-coming h2 {
   margin: 8px 0 6px;
   font-size: 15px;
 }
@@ -450,12 +451,12 @@
 }
 
 .station-charts.big {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+  gap: 14px;
 }
 
-/* Two rows of charts fit a window, so all four show at once. */
+/* Full width, so a month has room; about two show at a time. */
 .station-chart.big .station-plot svg {
-  height: clamp(190px, calc((100vh - 500px) / 2), 420px);
+  height: clamp(200px, 30vh, 340px);
 }
 
 .station-ticks {
@@ -478,7 +479,7 @@
 }
 
 @media (max-width: 600px) {
-  .station-ticks span:nth-child(even) {
+  .station-ticks .minor {
     display: none;
   }
 }
@@ -505,4 +506,42 @@
   .station-chart.big .station-plot svg {
     height: max(130px, calc(100vh - 170px));
   }
+}
+
+/* Tempest's own forecast. */
+.station-plot path.station-tempest {
+  stroke: #d9559f;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 5;
+}
+
+.station-key.tempest::before {
+  border-top: 3px dotted #d9559f;
+}
+
+.station-alert {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 107, 90, 0.15);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.station-alert strong {
+  color: var(--danger);
+}
+
+.station-alert.mild {
+  background: var(--fill);
+}
+
+.station-alert.mild strong {
+  color: inherit;
+}
+
+.station-card .station-alert {
+  margin-bottom: 10px;
 }

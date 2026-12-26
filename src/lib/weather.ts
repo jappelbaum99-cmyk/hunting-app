@@ -39,6 +39,8 @@ export interface Forecast {
   grid?: { lat: number; lng: number };
   hours: ForecastHour[];
   days: ForecastDay[];
+  // Coming temperatures are Tempest's own forecast (see localForecast).
+  tempestTemps?: boolean;
 }
 
 // Today and the next 10 days (Open-Meteo goes to 16).

@@ -1,9 +1,10 @@
 // The station read through the family's small Cloudflare program
 // (cloudflare/weather-worker.js), which holds the token. Phones use it at any
 // hour, whether or not a hub is running.
-import { toHours, toNow } from '../../electron/tempestHours.mjs';
+import { toForecastHours, toHours, toNow } from '../../electron/tempestHours.mjs';
 
 import type { StationHour, StationNow } from '@/lib/station';
+import type { TempestForecast } from '@/lib/tempestForecast';
 
 const HOUR = 3600;
 const CHUNK = 5 * 24 * HOUR;
@@ -51,6 +52,14 @@ export async function fetchFeedNow(address: string, signal?: AbortSignal): Promi
 export async function fetchFeedHours(address: string, start: number, end: number, elevationM: number, signal?: AbortSignal): Promise<StationHour[]> {
   const body = await get(`${address}/history?start=${start}&end=${end}`, signal);
   return toHours(Array.isArray(body.obs) ? body.obs : [], elevationM);
+}
+
+// Tempest's own forecast. A weather address set up before it had this answers with an error.
+export async function fetchFeedForecast(address: string, signal?: AbortSignal): Promise<TempestForecast> {
+  const body = await get(`${address}/forecast`, signal);
+  const hours = toForecastHours(body.hourly);
+  if (typeof body.stationId !== 'number' || !hours.length) throw new Error('No forecast from the weather address.');
+  return { stationId: body.stationId, fetchedAt: Date.now(), hours };
 }
 
 // Hours a phone has, and the stretch of time it has asked about (epoch seconds,

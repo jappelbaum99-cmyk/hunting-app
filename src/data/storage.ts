@@ -1,5 +1,6 @@
 import { DEFAULT_LEAD_DAYS } from '@/lib/schedules';
 import type { StationHour, StationInfo, StationNow } from '@/lib/station';
+import type { ForecastRow, TempestForecast } from '@/lib/tempestForecast';
 import type { HubData, PhotoDetection } from '@/types/models';
 
 // Provided by electron/preload.cjs when running as the desktop app.
@@ -36,6 +37,10 @@ interface HubBridge {
   tempestPick(stationId: number): Promise<StationInfo>;
   tempestDisconnect(): Promise<void>;
   tempestLatest(): Promise<StationNow | null>;
+  // Tempest's own forecast for the station.
+  tempestForecast(): Promise<TempestForecast | null>;
+  // Keeps what was forecast about a day ahead; gives back the last month's.
+  tempestLogForecast(rows: ForecastRow[]): Promise<ForecastRow[]>;
   // Brings the saved hourly history up to now.
   tempestSync(): Promise<void>;
   tempestHistory(from: number, to: number): Promise<StationHour[]>;

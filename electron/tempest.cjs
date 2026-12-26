@@ -20,6 +20,12 @@ const FIRST_DAYS = 90;
 // Readings can reach Tempest late (its internet was out), so recent gaps are looked at again.
 const RECHECK = 2 * DAY;
 
+// Tempest's forecast changes slowly.
+const FORECAST_MS = 30 * 60_000;
+// How long what was forecast is kept, to hold against what happened.
+const LOG_DAYS = 400;
+const LOG_SENT_DAYS = 31;
+
 const isNumber = (n) => typeof n === 'number' && Number.isFinite(n);
 // Shared with the phone page, so it's a module the browser can load too.
 const math = import('./tempestHours.mjs');
@@ -44,6 +50,8 @@ function usableStations(list) {
 
 function createTempest({ settingsFile, weatherDir, encrypt, decrypt, fetch, now = () => Date.now() }) {
   let syncing = null;
+  let forecasted = null;
+  let logging = Promise.resolve();
 
   async function readJson(file, fallback) {
     let text;
@@ -133,6 +141,49 @@ function createTempest({ settingsFile, weatherDir, encrypt, decrypt, fetch, now 
     return (await math).toNow(obs);
   }
 
+  // Tempest's own forecast for the station.
+  async function forecast() {
+    const s = await settings();
+    if (!s) return null;
+    if (forecasted && forecasted.stationId === s.stationId && now() - forecasted.fetchedAt < FORECAST_MS) return forecasted;
+    const { toForecastHours, FORECAST_UNITS } = await math;
+    const data = await get(decrypt(s.token), '/better_forecast', { station_id: String(s.stationId), ...FORECAST_UNITS });
+    const hours = toForecastHours(data.forecast?.hourly);
+    if (!hours.length) throw new Error('Tempest sent no forecast.');
+    forecasted = { stationId: s.stationId, fetchedAt: now(), hours };
+    return forecasted;
+  }
+
+  // What Tempest and the public weather each said about a day ahead, kept so they
+  // can be held against what the station then measured. An hour keeps the pair made
+  // nearest to 24 hours before it. Gives back the last month's.
+  async function runLog(rows) {
+    const s = await settings();
+    if (!s) return [];
+    const file = path.join(weatherDir(), `tempest-${s.stationId}-forecasts.json`);
+    const byTime = new Map(((await readJson(file, {})).hours ?? []).map((r) => [r.time, r]));
+    const off = (r) => Math.abs(r.time - r.madeAt - DAY * 1000);
+    const side = (x) => ({ tempF: isNumber(x?.tempF) ? x.tempF : null, windMph: isNumber(x?.windMph) ? x.windMph : null, rainIn: isNumber(x?.rainIn) ? x.rainIn : null });
+    let changed = false;
+    for (const r of Array.isArray(rows) ? rows.slice(0, 100) : []) {
+      if (!isNumber(r?.time) || !isNumber(r.madeAt)) continue;
+      const had = byTime.get(r.time);
+      if (had && off(had) <= off(r)) continue;
+      byTime.set(r.time, { time: r.time, madeAt: r.madeAt, tempest: side(r.tempest), model: side(r.model) });
+      changed = true;
+    }
+    const hours = [...byTime.values()].filter((r) => r.time > now() - LOG_DAYS * DAY * 1000).sort((a, b) => a.time - b.time);
+    if (changed) await writeJson(file, { station: s.name, stationId: s.stationId, hours });
+    return hours.filter((r) => r.time > now() - LOG_SENT_DAYS * DAY * 1000);
+  }
+
+  // One at a time, so two saves can't lose each other's rows.
+  function logForecast(rows) {
+    const run = logging.then(() => runLog(rows));
+    logging = run.catch(() => undefined);
+    return run;
+  }
+
   const yearFile = (s, year) => path.join(weatherDir(), `tempest-${s.stationId}-${year}.json`);
   const yearOf = (time) => new Date(time).getFullYear();
 
@@ -188,7 +239,7 @@ function createTempest({ settingsFile, weatherDir, encrypt, decrypt, fetch, now 
     return syncing;
   }
 
-  return { status, connect, pick, disconnect, latest, history, sync };
+  return { status, connect, pick, disconnect, latest, forecast, logForecast, history, sync };
 }
 
 module.exports = { createTempest };

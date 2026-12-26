@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { scoreWindow, summarizeCameras } from '@/lib/deerActivity';
 import { reportWeather, withMeasured } from '@/lib/reports';
 import { campWeatherToSend, stationPin, type StationHour, type StationNow } from '@/lib/station';
-import { comparePairs, hourlyLines, localForecast, measuredDuring, nearStation, summarize } from '@/lib/stationCompare';
+import { comparePairs, hourlyLines, localForecast, measuredDuring, nearStation, summarize, tempContest } from '@/lib/stationCompare';
 import type { Forecast, ForecastHour } from '@/lib/weather';
 
 const HOUR = 3600_000;
@@ -55,6 +55,33 @@ describe('The station beside Open-Meteo', () => {
     // Wind isn't touched.
     expect(local.hours.at(-1)!.windMph).toBe(10);
     expect(localForecast(past, pairsWave.filter((h) => h.time > NOW - 3 * DAY), past, NOW)).toBeNull();
+  });
+
+  it('switches to Tempest only after two weeks of coming closer than the corrected forecast', () => {
+    // The public weather is always 15 too warm, which the correction learns; its day-ahead word is a further `slip` out.
+    const steady = forecast(range(START - 8 * DAY, NOW + 5 * DAY).map((t) => model(t, 45)));
+    const real = range(START - 8 * DAY, NOW + HOUR).map((t) => hour(t, 30));
+    const log = (from: number, tempest: number, slip: number) => range(from, NOW).map((time) => ({ time, madeAt: time - DAY, tempest: { tempF: 30 + tempest, windMph: null, rainIn: null }, model: { tempF: 45 + slip, windMph: null, rainIn: null } }));
+    const contest = (from: number, tempest: number, slip: number) => tempContest(log(from, tempest, slip), real, steady, NOW)!;
+    const won = contest(NOW - 15 * DAY, 1, 3);
+    expect(won.tempest).toBeCloseTo(1);
+    expect(won.corrected).toBeCloseTo(3);
+    expect(won.useTempest).toBe(true);
+    // Not yet long enough, only barely closer, or not closer than the corrected one (though far closer than the raw one).
+    expect(contest(NOW - 10 * DAY, 1, 3).useTempest).toBe(false);
+    expect(contest(NOW - 15 * DAY, 2.9, 3).useTempest).toBe(false);
+    expect(contest(NOW - 15 * DAY, 4, 0).useTempest).toBe(false);
+    expect(tempContest([], real, steady, NOW)).toBeNull();
+
+    const tempest = { stationId: 7, fetchedAt: NOW, hours: range(NOW, NOW + 5 * DAY).map((time) => ({ time, tempF: 22, windMph: 1, gustMph: 2, windFromDeg: 90, rainIn: 1, rainChance: 90 })) };
+    const local = localForecast(steady, real, steady, NOW, tempest)!;
+    const at = (time: number) => local.hours.find((h) => h.time === time)!;
+    expect(local.tempestTemps).toBe(true);
+    expect(at(NOW - DAY).tempF).toBe(30);
+    expect(at(NOW + DAY)).toMatchObject({ tempF: 22, windMph: 10, windFromDeg: 10, precipIn: 0, precipChance: 0 });
+    // Past three days it's the corrected public weather again, as it is with an old Tempest forecast.
+    expect(at(NOW + 4 * DAY).tempF).toBe(30);
+    expect(localForecast(steady, real, steady, NOW, { ...tempest, fetchedAt: NOW - 5 * HOUR })!.tempestTemps).toBe(false);
   });
 
   it('a steady error in Open-Meteo does not look like a cold front', () => {

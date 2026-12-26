@@ -155,6 +155,8 @@ export interface HubSettings {
   // Clear the image files of doe-only photos this many days after review (the
   // tags stay). Missing: on, 7 days. 0: off.
   doeImageDays?: number;
+  // Where a weather station's pin was moved to, by station id. Wins over what Tempest says.
+  stationSpots?: Record<string, { lng: number; lat: number }>;
   // Pin types left off the map, like 'camera' or 'rub'.
   hiddenPinTypes?: string[];
   // The local rut's peak breeding date, 'MM-DD', for the deer activity score (Missouri: about Nov 15).

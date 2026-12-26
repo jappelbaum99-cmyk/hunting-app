@@ -2,11 +2,12 @@
 // on the hub's Weather tab and the phone's, with what's usual for those days.
 import type { ModelWeather } from '@/data/useModelWeather';
 import type { StationHour, StationNow } from '@/lib/station';
-import { comparePairs, summarize, type Side } from '@/lib/stationCompare';
+import { comparePairs, summarize, tempContest, type Side, type TempContest } from '@/lib/stationCompare';
 import { compassPointOf } from '@/lib/standRating';
+import { scoreForecasts, type ForecastRow, type Miss } from '@/lib/tempestForecast';
 import { placeFrom } from '@/lib/trails';
 import { usualAt, usualOver, type UsualWeather } from '@/lib/usualWeather';
-import { inHg, weatherAt } from '@/lib/weather';
+import { inHg, weatherAt, type Forecast } from '@/lib/weather';
 
 type Row = { label: string; side: Side | null; usual?: number | null; show(n: number): string; places: number; more: string; less: string };
 
@@ -63,7 +64,7 @@ function Table({ rows, caption, usual }: { rows: Row[]; caption: string; usual: 
   );
 }
 
-export function StationCompare({ name, reading, hours, model, usual, now, days }: { name: string; reading: StationNow; hours: StationHour[]; model: ModelWeather; usual: UsualWeather | null; now: number; days: number }) {
+export function StationCompare({ name, reading, hours, model, usual, now, days, tempest, scored }: { tempest: boolean; scored?: boolean; name: string; reading: StationNow; hours: StationHour[]; model: ModelWeather; usual: UsualWeather | null; now: number; days: number }) {
   const { forecast } = model;
   const end = Math.floor(now / 3600_000) * 3600_000;
   const start = end - (days * 24 - 1) * 3600_000;
@@ -92,6 +93,12 @@ export function StationCompare({ name, reading, hours, model, usual, now, days }
               Not one station. It&apos;s NOAA&apos;s US weather model, which blends official stations, radar, satellites and balloons into a value for each map square about 2 miles across. {forecast.grid ? `Yours is centered at ${spot(forecast.grid)}, ${placeFrom([forecast.lng, forecast.lat], [forecast.grid.lng, forecast.grid.lat])} the station.` : ''} From Open-Meteo.
             </dd>
           </div>
+          {tempest && (
+            <div>
+              <dt className="station-key tempest">Tempest forecast</dt>
+              <dd>Tempest&apos;s own forecast for your station.{scored && ' On the charts of days gone by, it’s what Tempest had said about a day ahead, from when this hub started saving it.'}</dd>
+            </div>
+          )}
           {usual && (
             <div>
               <dt className="station-key usual">Usual for the day</dt>
@@ -145,6 +152,72 @@ export function StationCompare({ name, reading, hours, model, usual, now, days }
       )}
       {forecast && !sum && <p className="muted">No hours to compare yet for this time.</p>}
       <p className="muted station-compare-note">The public weather is an estimate for an area several miles across, with wind 33 feet up in the open. A station lower down or near trees and buildings reads lighter wind.</p>
+    </section>
+  );
+}
+
+// Whose temperatures the Hunt Forecast goes by, and why.
+function TempsInUse({ contest }: { contest: TempContest | null }) {
+  const missed = contest && <> Checked over {contest.hours} hours, Tempest missed by {contest.tempest.toFixed(1)}° and the corrected public weather by {contest.corrected.toFixed(1)}°.</>;
+  return (
+    <p>
+      <strong>Hunt Forecast temperatures:</strong>{' '}
+      {contest?.useTempest
+        ? 'Tempest, for the next 3 days, because it has come closer.'
+        : contest && contest.hours >= contest.needed
+          ? 'the public weather, corrected by your station. It has done as well or better.'
+          : `the public weather, corrected by your station. It switches to Tempest by itself if Tempest proves closer over about two weeks (${contest?.hours ?? 0} of ${contest?.needed ?? 300} hours checked).`}
+      {missed} Wind stays with the public weather.
+    </p>
+  );
+}
+
+// Whose forecast, made about a day ahead, came closer to what the station measured.
+export function StationScore({ forecast, log, hours, now }: { forecast: Forecast | null; log: ForecastRow[]; hours: StationHour[]; now: number }) {
+  const score = scoreForecasts(log, hours, now);
+  const contest = forecast && tempContest(log, hours, forecast, now);
+  const row = (label: string, miss: Miss | null, unit: string) => {
+    if (!miss) return null;
+    const [t, m] = [miss.tempest.toFixed(1), miss.model.toFixed(1)];
+    return (
+      <tr>
+        <th scope="row">{label}</th>
+        <td>{t + unit}</td>
+        <td>{m + unit}</td>
+        <td>{t === m ? 'Same' : Number(t) < Number(m) ? 'Tempest' : 'Public'}</td>
+      </tr>
+    );
+  };
+  return (
+    <section className="station-compare">
+      <h2>Whose forecast is closer</h2>
+      {score ? (
+        <>
+          <table className="station-days station-versus">
+            <caption>How far off each was a day ahead, on average, over {score.hours} hours of the last 30 days</caption>
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="sr-only">Measure</span>
+                </th>
+                <th scope="col">Tempest</th>
+                <th scope="col">Public</th>
+                <th scope="col">Closer</th>
+              </tr>
+            </thead>
+            <tbody>
+              {row('Temperature', score.temp, '°')}
+              {row('Wind, mph', score.wind, '')}
+            </tbody>
+          </table>
+          <p className="muted">
+            Rain in those hours: {hundredths(score.rain.station)} in measured. Tempest had said {hundredths(score.rain.tempest)}, the public weather {hundredths(score.rain.model)}.
+          </p>
+        </>
+      ) : (
+        <p className="muted">While this hub runs, it saves what Tempest and the public weather each say about a day ahead, then checks them against your station. The first results take about two days.</p>
+      )}
+      <TempsInUse contest={contest} />
     </section>
   );
 }

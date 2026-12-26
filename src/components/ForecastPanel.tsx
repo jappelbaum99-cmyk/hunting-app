@@ -11,7 +11,9 @@ import { hourAt, hoursBetween, weatherAt, type Forecast, type ForecastHour, form
 import type { Property } from '@/types/models';
 import type { BestSit } from '@/app/standPicks';
 import type { SitSummary } from '@/lib/sitRating';
-import { agoText, stationPressureText, type StationNow, type StationPressure } from '@/lib/station';
+import { StationAlerts } from '@/components/StationViews';
+import type { TempContest } from '@/lib/stationCompare';
+import { agoText, stationPressureText, type StationHour, type StationNow, type StationPressure } from '@/lib/station';
 
 export type ForecastState =
   | { status: 'loading' }
@@ -20,8 +22,10 @@ export type ForecastState =
 
 interface ForecastPanelProps {
   // The family's weather station, when it's close by and reading.
-  measured: { name: string; reading: StationNow; pressure: StationPressure | null } | null;
+  measured: { name: string; reading: StationNow; hours: StationHour[]; pressure: StationPressure | null } | null;
   state: ForecastState;
+  // Set when the temperatures are Tempest's, because they've come closer here.
+  tempest: TempContest | null;
   // Where the forecast is for, in words.
   place: string;
   properties: Property[];
@@ -164,6 +168,11 @@ function ReadyForecast(props: ForecastPanelProps & { forecast: Forecast }) {
       )}
 
       {props.measured && (sit ? sit.start - HOUR <= now && now <= sit.end : Math.abs(selectedTime - now) < HOUR) && <MeasuredNow {...props.measured} forecast={forecast} now={now} />}
+      {props.tempest && (
+        <p className="hint">
+          Temperatures for the next 3 days are Tempest&apos;s forecast for your station. A day ahead it has missed by {props.tempest.tempest.toFixed(1)}°, against {props.tempest.corrected.toFixed(1)}° for the public weather. Wind and rain are still the public weather&apos;s.
+        </p>
+      )}
 
       {sit ? (
         <SitWeather forecast={forecast} sit={sit} selectedTime={selectedTime} onTimeChange={props.onTimeChange} />
@@ -439,7 +448,7 @@ function SitWeather({
 }
 
 // What the family's own station reads, ahead of the forecast for the same time.
-function MeasuredNow({ name, reading: r, pressure, forecast, now }: { name: string; reading: StationNow; pressure: StationPressure | null; forecast: Forecast; now: number }) {
+function MeasuredNow({ name, reading: r, hours, pressure, forecast, now }: { name: string; reading: StationNow; hours: StationHour[]; pressure: StationPressure | null; forecast: Forecast; now: number }) {
   const expected = weatherAt(forecast, now);
   return (
     <div className="weather-card measured-now">
@@ -449,6 +458,7 @@ function MeasuredNow({ name, reading: r, pressure, forecast, now }: { name: stri
           {name}, {agoText(r.time, now)}
         </span>
       </div>
+      <StationAlerts reading={r} hours={hours} now={now} />
       <div className="weather-grid">
         {r.tempF !== null && <span>{Math.round(r.tempF)}°F</span>}
         {r.humidity !== null && <span>{r.humidity}% humidity</span>}

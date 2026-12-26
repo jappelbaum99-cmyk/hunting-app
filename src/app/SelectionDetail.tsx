@@ -4,7 +4,7 @@ import { CameraPhotosInfo } from '@/components/CameraPhotosInfo';
 import { CameraPlaceField } from '@/components/CameraPlaceField';
 import { DetailPanel } from '@/components/DetailPanel';
 import { OfflineField } from '@/components/OfflineField';
-import { PlanEditor } from '@/components/PlanEditor';
+import { PlanEditor, type MeasuredHere } from '@/components/PlanEditor';
 import { ReportPanel } from '@/components/ReportPanel';
 import { SectionPanel } from '@/components/SectionPanel';
 import { StandHistory } from '@/components/StandHistory';
@@ -30,6 +30,7 @@ export interface SelectionDetailProps {
   hub: ReturnType<typeof useHubData>;
   forecast: Forecast | null;
   forecastTime: number | null;
+  measured: MeasuredHere | null;
   now: number;
   layers: MapLayersState;
   autoOffline: ReturnType<typeof useAutoOffline>;
@@ -85,6 +86,8 @@ export function SelectionDetail(props: SelectionDetailProps) {
           placeName={place.name || (selection.kind === 'section' ? 'Section' : 'Area')}
           placeLabel={selection.kind}
           forecast={forecast}
+          measured={props.measured}
+          now={now}
           onChange={hub.savePlan}
           onDelete={hub.deletePlan}
           onBack={() => setOpenPlan(null)}

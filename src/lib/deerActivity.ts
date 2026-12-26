@@ -290,7 +290,7 @@ export function scoreWindow(input: ActivityInput, sit: Sit): WindowScore {
   if (input.useLocal) add('camera', cameraPart(cameras, window, windowName, now));
   add('season', seasonPart(sit.peak, rutPeak));
   const temperature = temperaturePart(input.local ?? forecast, sit, rutPeak);
-  add('temperature', input.local && 'why' in temperature ? { ...temperature, why: `${temperature.why} Uses your weather station.` } : temperature);
+  add('temperature', input.local && 'why' in temperature ? { ...temperature, why: `${temperature.why} Uses your weather station${input.local.tempestTemps ? ' and Tempest’s forecast' : ''}.` } : temperature);
   add('timeOfDay', timeOfDayPart(input.useLocal ? cameras : { ...cameras, events: [] }, window, windowName, morning));
   add('rain', rainPart(input.local ? hoursBetween(input.local, sit.start, sit.end) : hours));
   if (input.useLocal) add('pressure', pressurePart(reports, sit.start));

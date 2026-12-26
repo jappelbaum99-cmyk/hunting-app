@@ -4,10 +4,11 @@
 // under Settings > Variables and Secrets. See README, "Weather on phones around
 // the clock". With more than one station, add a variable STATION_ID to pick one.
 //
-// It only ever answers two questions, and never gives out the token or where the
+// It only ever answers three questions, and never gives out the token or where the
 // station is:
 //   /now                        the newest reading
 //   /history?start=...&end=...  readings between two times (epoch seconds, 5 days at most)
+//   /forecast                   Tempest's own forecast for the station, the next 4 days
 
 const API = 'https://swd.weatherflow.com/swd/rest';
 const DAY = 86400;
@@ -16,11 +17,17 @@ const MAX_DAYS_BACK = 40;
 const FIELDS = [
   'timestamp', 'air_temperature', 'feels_like', 'dew_point', 'relative_humidity', 'wind_avg', 'wind_gust', 'wind_direction',
   'sea_level_pressure', 'precip_accum_local_day', 'precip_accum_last_1hr', 'uv', 'solar_radiation', 'lightning_strike_count_last_3hr',
+  'lightning_strike_last_epoch', 'lightning_strike_last_distance', 'precip_minutes_local_day', 'precip_accum_local_yesterday', 'precip_accum_local_yesterday_final',
+  'precip_minutes_local_yesterday', 'precip_minutes_local_yesterday_final',
 ];
+const FORECAST_FIELDS = ['time', 'air_temperature', 'wind_avg', 'wind_gust', 'wind_direction', 'precip', 'precip_probability'];
+const FORECAST_UNITS = { units_temp: 'f', units_wind: 'mph', units_pressure: 'mb', units_precip: 'in', units_distance: 'mi' };
+const FORECAST_HOURS = 96;
 
 // Kept while Cloudflare keeps this copy running, so many phones make few requests.
 let station = null;
 let newest = null;
+let coming = null;
 
 class Problem extends Error {
   constructor(message, status) {
@@ -87,12 +94,24 @@ async function getNow(env) {
   return body;
 }
 
+async function getForecast(env) {
+  if (coming && Date.now() - coming.at < 30 * 60_000) return coming.body;
+  const s = await findStation(env);
+  const data = await (await ask(env, '/better_forecast', { station_id: String(s.id), ...FORECAST_UNITS })).json();
+  const hourly = (data.forecast && data.forecast.hourly) || [];
+  if (!hourly.length) throw new Problem('Tempest sent no forecast.', 502);
+  const body = JSON.stringify({ stationId: s.id, hourly: hourly.slice(0, FORECAST_HOURS).map((h) => Object.fromEntries(FORECAST_FIELDS.map((f) => [f, h[f] ?? null]))) });
+  coming = { at: Date.now(), body };
+  return body;
+}
+
 export default {
   async fetch(request, env) {
     try {
       if (request.method !== 'GET') throw new Problem('Not allowed.', 405);
       const url = new URL(request.url);
       if (url.pathname === '/' || url.pathname === '/now') return reply(await getNow(env), 200, 30);
+      if (url.pathname === '/forecast') return reply(await getForecast(env), 200, 900);
       if (url.pathname === '/history') {
         const start = Number(url.searchParams.get('start'));
         const end = Number(url.searchParams.get('end'));

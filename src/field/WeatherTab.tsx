@@ -36,6 +36,7 @@ export function WeatherTab(props: { feed: StationFeed | null; hasAddress: boolea
               onDays={props.onDays}
               loading={props.loading}
               model={feed.near ? model : null}
+              tempest={feed.outlook}
               status={
                 props.loading && feed.direct ? (
                   <p className="field-hint">Getting the station&apos;s history…</p>

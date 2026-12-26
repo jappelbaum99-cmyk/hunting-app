@@ -8418,6 +8418,51 @@ button.getting-started-text small {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 
+/* A small arrow on the rim, pointing the way the wind is going. */
+.station-pin-wind {
+  position: absolute;
+  inset: -9px;
+  pointer-events: none;
+}
+
+.station-pin-wind::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  border: 6px solid transparent;
+  border-top-width: 0;
+  border-bottom: 9px solid #fff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.7));
+  transform: translateX(-50%);
+}
+
+.station-pin-unlocked {
+  cursor: grab;
+}
+
+.station-pin-unlocked .station-pin-dot {
+  outline: 3px dashed var(--accent);
+  outline-offset: 3px;
+}
+
+/* Out of the way while dragging. */
+.station-pin-unlocked .station-pop {
+  display: none;
+}
+
+.station-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 0 8px;
+}
+
+.station-place .hint {
+  margin: 0;
+}
+
 .station-pop {
   position: absolute;
   bottom: calc(100% + 10px);
@@ -8467,4 +8512,24 @@ button.getting-started-text small {
 
 .measured-now .hint {
   margin: 10px 0 0;
+}
+
+.station-pop-alert {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.station-pop-alert:empty {
+  display: none;
+}
+
+.station-pin-alert .station-pin-dot {
+  background: var(--danger);
+}
+
+.burn-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
 }

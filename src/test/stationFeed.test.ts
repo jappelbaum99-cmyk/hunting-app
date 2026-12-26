@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { addToHistory, feedGaps, fetchFeedHours, fetchFeedNow, weatherAddress, type FeedHistory } from '@/lib/stationFeed';
+import { addToHistory, feedGaps, fetchFeedForecast, fetchFeedHours, fetchFeedNow, weatherAddress, type FeedHistory } from '@/lib/stationFeed';
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -30,6 +30,7 @@ describe('Weather through the Cloudflare program', () => {
       if (busy-- > 0) return json({}, 429);
       if (url.searchParams.get('token') !== 'secret-1') return json({ status: { status_message: `bad ${address}` } }, 401);
       if (url.pathname.endsWith('/stations')) return json({ stations: [{ station_id: 7, name: 'Farm', latitude: 37.1, longitude: -92.2, station_meta: { elevation: 0 }, devices: [{ device_id: 2, device_type: 'ST', serial_number: 'ST-1' }] }] });
+      if (url.pathname.endsWith('/better_forecast')) return json({ latitude: 37.1, longitude: -92.2, station: { name: 'x' }, forecast: { hourly: Array.from({ length: 240 }, (_, i) => ({ time: NOW + i * HOUR, air_temperature: 40, wind_avg: 5, precip_probability: 20, conditions: 'Clear' })) } });
       if (url.pathname.includes('/station/')) return json({ latitude: 37.1, longitude: -92.2, obs: [{ timestamp: NOW - 60, air_temperature: 5, wind_avg: 4, wind_direction: 315, sea_level_pressure: 1015 }] });
       const [from, to] = [Number(url.searchParams.get('time_start')), Number(url.searchParams.get('time_end'))];
       const obs = [];
@@ -49,6 +50,16 @@ describe('Weather through the Cloudflare program', () => {
     expect(now).toMatchObject({ stationId: 7, name: 'Farm', now: { tempF: 41, windMph: 8.9, windFromDeg: 315, rainTodayIn: null } });
     // The second phone's question didn't go to Tempest again.
     expect(toTempest.length).toBe(2);
+  });
+
+  it('gives four days of Tempest\'s forecast, without the location', async () => {
+    const raw = await (await worker.fetch(new Request(`${ADDRESS}/forecast`), env)).text();
+    expect(raw).not.toMatch(/secret-1|37\.1|92\.2/);
+    const f = await fetchFeedForecast(ADDRESS);
+    expect(f.hours).toHaveLength(96);
+    expect(f.hours[0]).toEqual({ time: NOW * 1000, tempF: 40, windMph: 5, gustMph: null, windFromDeg: null, rainIn: null, rainChance: 20 });
+    expect(toTempest.length).toBe(2);
+    expect(toTempest[1].searchParams.get('units_temp')).toBe('f');
   });
 
   it('waits a moment when Tempest is busy', async () => {

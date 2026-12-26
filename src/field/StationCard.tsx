@@ -1,3 +1,4 @@
+import { StationAlerts } from '@/components/StationViews';
 import type { StationFeed } from '@/field/useStationFeed';
 import { agoText, stationPressure, stationPressureText } from '@/lib/station';
 import { compassPointOf } from '@/lib/standRating';
@@ -19,6 +20,7 @@ export function StationCard({ feed, now, onMore }: { feed: StationFeed; now: num
   return (
     <section className="field-card weather-now station-card">
       <h2>{feed.name}</h2>
+      <StationAlerts reading={r} hours={feed.hours} now={now} />
       <div className="weather-now-main">
         <strong>{whole(r.tempF, '°')}</strong>
         <span>

@@ -28,6 +28,12 @@ export interface StationNow {
   uv: number | null;
   sunWm2: number | null;
   strikes3h: number;
+  // Missing from readings sent by an older hub or weather address.
+  lastStrikeAt?: number | null;
+  lastStrikeMi?: number | null;
+  rainTodayMin?: number | null;
+  rainYesterdayIn?: number | null;
+  rainYesterdayMin?: number | null;
 }
 
 // One clock hour of readings. `time` is its start; pressure is at sea level.
@@ -44,6 +50,10 @@ export interface StationHour {
   rainIn: number;
   sunWm2: number | null;
   strikes: number;
+  // Missing from hours saved before these were kept.
+  strikeMi?: number | null;
+  batteryV?: number | null;
+  rainMin?: number;
 }
 
 const HOUR_MS = 3600_000;
@@ -70,6 +80,46 @@ export function stationPressure(now: StationNow, hours: StationHour[]): StationP
 }
 
 export const stationPressureText = (p: StationPressure) => (p.trend ? formatPressure({ inHg: p.inHg, trend: p.trend }) : `${p.inHg.toFixed(2)} inHg`);
+
+// Lightning this close can reach you; safe again 30 minutes after the last strike.
+const CLOSE_STRIKE_MI = 10;
+const STRIKE_MS = 30 * 60_000;
+
+export interface Lightning {
+  at: number;
+  // The last strike, and the nearest one lately. Null when the station couldn't tell.
+  miles: number | null;
+  nearestMi: number | null;
+}
+
+// Lightning close by in the last half hour, or null. A farther last strike
+// doesn't clear one that was close.
+export function closeLightning(reading: StationNow, hours: StationHour[], now: number): Lightning | null {
+  const at = reading.lastStrikeAt ?? null;
+  if (at === null || now - at > STRIKE_MS) return null;
+  const miles = reading.lastStrikeMi ?? null;
+  const near = [miles, ...hours.filter((h) => h.time + HOUR_MS > now - STRIKE_MS).map((h) => h.strikeMi ?? null)].filter((n): n is number => n !== null);
+  const nearestMi = near.length ? Math.min(...near) : null;
+  return nearestMi === null || nearestMi <= CLOSE_STRIKE_MI ? { at, miles, nearestMi } : null;
+}
+
+const miles = (n: number) => (n < 1 ? 'less than a mile' : `about ${Math.round(n)} mile${Math.round(n) === 1 ? '' : 's'}`);
+
+export function lightningText(l: Lightning, now: number): string {
+  const ago = agoText(l.at, now);
+  if (l.nearestMi === null) return `Lightning nearby, ${ago}`;
+  if (l.miles !== null && l.miles <= CLOSE_STRIKE_MI) return `Lightning ${miles(l.miles)} away, ${ago}`;
+  return `Lightning came ${miles(l.nearestMi)} away in the last hour. Last strike ${ago}`;
+}
+
+// Where Tempest says the station starts saving power.
+const LOW_BATTERY_V = 2.415;
+
+// The battery's volts when it's low, from the newest hour; null when it's fine or not known.
+export function lowBattery(hours: StationHour[], now: number): number | null {
+  const last = hours.at(-1);
+  return last && typeof last.batteryV === 'number' && now - last.time < 6 * HOUR_MS && last.batteryV <= LOW_BATTERY_V ? last.batteryV : null;
+}
 
 // Which way the wind mostly came from, weighed by how hard it blew.
 export function mainWind(hours: Pick<StationHour, 'windMph' | 'windFromDeg'>[]): number | null {
@@ -127,25 +177,54 @@ export function agoText(time: number, now: number): string {
 }
 
 // The sidebar card's line.
-export function stationTeaser(info: StationInfo | null | undefined, reading: StationNow | null, now: number): string {
+export function stationTeaser(info: StationInfo | null | undefined, reading: StationNow | null, now: number, hours: StationHour[] = []): string {
   if (!info) return 'Connect your Tempest station';
   if (!reading) return info.name;
   if (now - reading.time > STATION_STALE_MS) return `Last reading ${agoText(reading.time, now)}`;
+  const lightning = closeLightning(reading, hours, now);
+  if (lightning) return lightningText(lightning, now);
   const temp = reading.tempF === null ? null : `${Math.round(reading.tempF)}°`;
   const wind = reading.windMph === null ? null : reading.windMph < 0.5 ? 'Calm' : `${reading.windFromDeg === null ? '' : `${compassPointOf(reading.windFromDeg)} `}${Math.round(reading.windMph)} mph`;
-  return [temp, wind].filter(Boolean).join(' · ') || info.name;
+  return [temp, wind, lowBattery(hours, now) !== null && 'Battery low'].filter(Boolean).join(' · ') || info.name;
+}
+
+// The station where its pin was moved to, if it was. Everything that goes by
+// where the station is (public weather, nearby properties, phones) follows it.
+export function withSpot<T extends StationInfo | null | undefined>(info: T, spots: Record<string, { lng: number; lat: number }> | undefined): T {
+  const spot = info && spots?.[info.stationId];
+  return spot ? { ...info, lat: spot.lat, lng: spot.lng } : info;
+}
+
+export interface StationPin {
+  at: [number, number];
+  name: string;
+  temp: string;
+  wind: string;
+  // Which way the arrow points (where the wind is going), or null when it's calm.
+  windTo: number | null;
+  rain: string;
+  lightning: string | null;
+  age: string;
 }
 
 // The station's map pin and what its popout says, or null when it isn't known where it is.
-export function stationPin(info: StationInfo | null | undefined, reading: StationNow | null, now: number): { at: [number, number]; name: string; temp: string; rain: string; age: string } | null {
+export function stationPin(info: StationInfo | null | undefined, reading: StationNow | null, now: number, hours: StationHour[] = []): StationPin | null {
   if (!info || typeof info.lat !== 'number' || typeof info.lng !== 'number') return null;
   const rain = reading?.rainTodayIn ?? null;
   const lastHour = reading?.rainHourIn ?? 0;
+  const mph = reading?.windMph ?? null;
+  const from = reading?.windFromDeg ?? null;
+  const gust = reading?.gustMph ?? null;
+  const lightning = reading && closeLightning(reading, hours, now);
+  const blowing = mph !== null && mph >= 0.5;
   return {
     at: [info.lng, info.lat],
     name: info.name,
     temp: typeof reading?.tempF === 'number' ? `${Math.round(reading.tempF)}°F` : 'No reading',
+    wind: mph === null ? 'Wind unknown' : `${blowing ? `${from === null ? 'Wind' : compassPointOf(from)} ${Math.round(mph)} mph` : 'Calm'}${gust !== null && Math.round(gust) > Math.round(mph) ? `, gusts ${Math.round(gust)}` : ''}`,
+    windTo: blowing && from !== null ? (Math.round(from) + 180) % 360 : null,
     rain: rain === null ? 'Rain today unknown' : `Rain today ${rain.toFixed(2)} in${lastHour >= 0.005 ? `, ${lastHour.toFixed(2)} in the last hour` : ''}`,
+    lightning: lightning ? lightningText(lightning, now) : null,
     age: reading ? `Measured ${agoText(reading.time, now)}` : 'Waiting for the station',
   };
 }

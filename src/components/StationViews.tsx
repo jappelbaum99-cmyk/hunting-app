@@ -1,15 +1,19 @@
 // The weather station's views, the same on the hub's Weather tab and the phone page's.
 import { useState, type PointerEvent, type ReactNode } from 'react';
 
-import { agoText, stationDays, stationPressure, stationPressureText, type StationHour, type StationNow, type StationPressure } from '@/lib/station';
+import { agoText, closeLightning, lightningText, lowBattery, stationDays, stationPressure, stationPressureText, type StationHour, type StationNow, type StationPressure } from '@/lib/station';
 import { compassPointOf } from '@/lib/standRating';
 import { hourlyLines, type LineHour } from '@/lib/stationCompare';
+import type { TempestForecast } from '@/lib/tempestForecast';
+import type { TempestOutlook } from '@/data/useTempestForecast';
 import { usualAt, usualOver, type UsualWeather } from '@/lib/usualWeather';
 import { inHg, weatherAt, type Forecast } from '@/lib/weather';
 
-// Lines drawn with the station's own: the public weather, and the usual for the day.
+// Lines drawn with the station's own: the public weather, Tempest's forecast, and the usual for the day.
 export interface ShownLines {
   model: boolean;
+  // Tempest's own forecast.
+  tempest: boolean;
   usual: boolean;
 }
 
@@ -20,6 +24,29 @@ const RANGES = [
 ];
 
 const whole = (n: number | null, unit = '') => (n === null ? '–' : `${Math.round(n)}${unit}`);
+
+// Lightning close by, and a battery running down.
+export function StationAlerts({ reading, hours, now }: { reading: StationNow; hours: StationHour[]; now: number }) {
+  const lightning = closeLightning(reading, hours, now);
+  const volts = lowBattery(hours, now);
+  return (
+    <>
+      {lightning && (
+        <p className="station-alert" role="alert">
+          <strong>⚡ {lightningText(lightning, now)}.</strong> If you&apos;re in a stand, get down and take cover until 30 minutes after the last strike. The station can miss strikes, so go by thunder too.
+        </p>
+      )}
+      {volts !== null && (
+        <p className="station-alert mild">
+          <strong>The station&apos;s battery is low</strong> ({volts.toFixed(2)} volts). It charges from the sun: check that its solar panel is clean and out of the shade.
+        </p>
+      )}
+    </>
+  );
+}
+
+const minutesText = (n: number) => (n < 60 ? `${n} min` : `${Math.floor(n / 60)} hr${n % 60 ? ` ${n % 60} min` : ''}`);
+const rainText = (n: number, minutes: number | null | undefined) => `${n.toFixed(2)} in${minutes ? `, ${minutesText(minutes)}` : ''}`;
 
 // What the station reads now.
 export function StationNowCard({ reading, hours, now, trend, forecast, usual }: { reading: StationNow; hours: StationHour[]; now: number; trend?: StationPressure | null; forecast?: Forecast | null; usual?: UsualWeather | null }) {
@@ -66,18 +93,20 @@ export function StationNowCard({ reading, hours, now, trend, forecast, usual }: 
         )}
         <dl className="station-facts">
           <Fact label="Pressure" value={pressure ? stationPressureText(pressure) : '–'} />
-          <Fact label="Rain today" value={reading.rainTodayIn === null ? '–' : `${reading.rainTodayIn.toFixed(2)} in`} />
+          <Fact label="Rain today" value={reading.rainTodayIn === null ? '–' : rainText(reading.rainTodayIn, reading.rainTodayMin)} />
+          {typeof reading.rainYesterdayIn === 'number' && <Fact label="Rain yesterday" value={rainText(reading.rainYesterdayIn, reading.rainYesterdayMin)} />}
           <Fact label="Humidity" value={whole(reading.humidity, '%')} />
           <Fact label="Dew point" value={whole(reading.dewF, '°')} />
           <Fact label="UV index" value={whole(reading.uv)} />
           <Fact label="Lightning, 3 hr" value={reading.strikes3h ? `${reading.strikes3h} strike${reading.strikes3h === 1 ? '' : 's'}` : 'None'} />
+          {reading.lastStrikeAt && <Fact label="Last strike" value={`${typeof reading.lastStrikeMi === 'number' ? `${Math.round(reading.lastStrikeMi)} mi away, ` : ''}${agoText(reading.lastStrikeAt, now)}`} />}
         </dl>
       </div>
   );
 }
 
 // Charts for the time picked, and a line for each day. `status` shows under the picker.
-export function StationHistory(props: { hours: StationHour[]; now: number; days: number; onDays(days: number): void; loading: boolean; status?: ReactNode; note: ReactNode; compare?: ReactNode; big?: boolean; forecast: Forecast | null; usual: UsualWeather | null; shown: ShownLines; onShown?(shown: ShownLines): void }) {
+export function StationHistory(props: { hours: StationHour[]; now: number; days: number; onDays(days: number): void; loading: boolean; status?: ReactNode; note: ReactNode; compare?: ReactNode; big?: boolean; forecast: Forecast | null; usual: UsualWeather | null; tempest: TempestOutlook | null; shown: ShownLines; onShown?(shown: ShownLines): void }) {
   const { days, now } = props;
   const end = Math.floor(now / 3600_000) * 3600_000;
   const start = end - (days * 24 - 1) * 3600_000;
@@ -86,7 +115,9 @@ export function StationHistory(props: { hours: StationHour[]; now: number; days:
   const { big, onShown } = props;
   const forecast = props.shown.model ? props.forecast : null;
   const usual = props.shown.usual ? props.usual : null;
-  const lines = hourlyLines(shown, forecast, usual, start, end);
+  const lines = hourlyLines(shown, forecast, usual, start, end, props.shown.tempest ? props.tempest?.log : undefined);
+  // Drawn only over days it was kept for.
+  const said = (pick: (t: NonNullable<LineHour['tempest']>) => number | null) => (lines.some((h) => h.tempest) ? (h: LineHour) => (h.tempest ? pick(h.tempest) : null) : undefined);
   const model = (pick: (m: NonNullable<LineHour['model']>) => number | null) => (forecast ? (h: LineHour) => (h.model ? pick(h.model) : null) : undefined);
   const normal = usualOver(usual, lines.map((h) => h.time));
   const inches = (n: number) => `${n.toFixed(2)} in`;
@@ -110,6 +141,11 @@ export function StationHistory(props: { hours: StationHour[]; now: number; days:
           <button className={`station-key other${props.shown.model ? ' on' : ''}`} aria-pressed={props.shown.model} onClick={() => onShown({ ...props.shown, model: !props.shown.model })}>
             Public weather
           </button>
+          {props.tempest?.forecast && (
+            <button className={`station-key tempest${props.shown.tempest ? ' on' : ''}`} aria-pressed={props.shown.tempest} onClick={() => onShown({ ...props.shown, tempest: !props.shown.tempest })}>
+              Tempest forecast
+            </button>
+          )}
           <button className={`station-key usual${props.shown.usual ? ' on' : ''}`} aria-pressed={props.shown.usual} onClick={() => onShown({ ...props.shown, usual: !props.shown.usual })}>
             Usual for the day
           </button>
@@ -119,14 +155,18 @@ export function StationHistory(props: { hours: StationHour[]; now: number; days:
       {props.status}
       {shown.length > 0 ? (
         <div className={`station-charts${big ? ' big' : ''}`}>
-          <HourChart title="Temperature" big={big} hours={lines} start={start} end={end} value={(h) => h.station?.tempF ?? null} other={model((m) => m.tempF)} usual={usual ? (h) => h.usual?.tempF ?? null : undefined} format={(n) => `${Math.round(n)}°`} minSpan={10} />
-          <HourChart title="Wind" note="line: average, dots: gusts" big={big} hours={lines} start={start} end={end} value={(h) => h.station?.windMph ?? null} dots={(h) => h.station?.gustMph ?? null} other={model((m) => m.windMph)} usual={usual ? (h) => h.usual?.windMph ?? null : undefined} zero format={(n) => `${Math.round(n)} mph`} minSpan={10} detail={(h) => (h.station ? `${h.station.windFromDeg === null ? '' : `${compassPointOf(h.station.windFromDeg)} `}${whole(h.station.windMph)} mph, gusts ${whole(h.station.gustMph)}` : 'no reading')} />
+          <HourChart title="Temperature" big={big} hours={lines} start={start} end={end} value={(h) => h.station?.tempF ?? null} other={model((m) => m.tempF)} tempest={said((t) => t.tempF)} usual={usual ? (h) => h.usual?.tempF ?? null : undefined} format={(n) => `${Math.round(n)}°`} minSpan={10} />
+          <HourChart title="Wind" note="line: average, dots: gusts" big={big} hours={lines} start={start} end={end} value={(h) => h.station?.windMph ?? null} dots={(h) => h.station?.gustMph ?? null} other={model((m) => m.windMph)} tempest={said((t) => t.windMph)} usual={usual ? (h) => h.usual?.windMph ?? null : undefined} zero format={(n) => `${Math.round(n)} mph`} minSpan={10} detail={(h) => (h.station ? `${h.station.windFromDeg === null ? '' : `${compassPointOf(h.station.windFromDeg)} `}${whole(h.station.windMph)} mph, gusts ${whole(h.station.gustMph)}` : 'no reading')} />
           <HourChart title="Pressure" big={big} hours={lines} start={start} end={end} value={(h) => (typeof h.station?.pressureHpa === 'number' ? inHg(h.station.pressureHpa) : null)} other={model((m) => inHg(m.pressureHpa))} format={(n) => `${n.toFixed(2)} inHg`} minSpan={0.2} />
-          <HourChart title="Rain" big={big} hours={lines} start={start} end={end} value={(h) => h.station?.rainIn ?? null} other={model((m) => m.rainIn)} bars zero format={inches} minSpan={0.1} total={rain.join(', ')} />
+          <HourChart title="Rain" big={big} hours={lines} start={start} end={end} value={(h) => h.station?.rainIn ?? null} other={model((m) => m.rainIn)} tempest={said((t) => t.rainIn)} bars zero format={inches} minSpan={0.1} total={rain.join(', ')} />
+          <HourChart title="Humidity" big={big} hours={lines} start={start} end={end} value={(h) => h.station?.humidity ?? null} other={model((m) => m.humidity)} format={(n) => `${Math.round(n)}%`} minSpan={20} />
+          <HourChart title="Sunlight" note="watts per square meter" big={big} hours={lines} start={start} end={end} value={(h) => h.station?.sunWm2 ?? null} other={model((m) => m.sunWm2)} zero format={(n) => `${Math.round(n)} W/m²`} minSpan={200} />
         </div>
       ) : (
         !props.loading && <p className="empty">No saved readings for this time yet.</p>
       )}
+
+      {props.tempest?.forecast && (props.shown.tempest || forecast) && <StationComing tempest={props.shown.tempest ? props.tempest.forecast : null} forecast={forecast} now={now} big={big} />}
 
       {props.compare}
 
@@ -165,6 +205,36 @@ export function StationHistory(props: { hours: StationHour[]; now: number; days:
   );
 }
 
+const COMING_HOURS = 72;
+
+// Tempest's own forecast beside the public weather's, for the next three days.
+function StationComing({ tempest, forecast, now, big }: { tempest: TempestForecast | null; forecast: Forecast | null; now: number; big?: boolean }) {
+  const start = Math.floor(now / 3600_000) * 3600_000;
+  const end = start + (COMING_HOURS - 1) * 3600_000;
+  const ours = new Map(tempest?.hours.map((h) => [h.time, h]));
+  const theirs = new Map(forecast?.hours.map((h) => [h.time, h]));
+  const hours = Array.from({ length: COMING_HOURS }, (_, i) => ({ time: start + i * 3600_000, tempest: ours.get(start + i * 3600_000), model: theirs.get(start + i * 3600_000) }));
+  type Coming = (typeof hours)[number];
+  const both = (a: (h: NonNullable<Coming['tempest']>) => number | null, b: (h: NonNullable<Coming['model']>) => number) => ({
+    big,
+    hours,
+    start,
+    end,
+    tempest: tempest ? (h: Coming) => (h.tempest ? a(h.tempest) : null) : undefined,
+    other: forecast ? (h: Coming) => (h.model ? b(h.model) : null) : undefined,
+  });
+  return (
+    <section className="station-coming">
+      <h2>Next 3 days</h2>
+      <div className={`station-charts${big ? ' big' : ''}`}>
+        <HourChart title="Temperature ahead" {...both((h) => h.tempF, (h) => h.tempF)} format={(n) => `${Math.round(n)}°`} minSpan={10} />
+        <HourChart title="Wind ahead" {...both((h) => h.windMph, (h) => h.windMph)} zero format={(n) => `${Math.round(n)} mph`} minSpan={10} />
+        <HourChart title="Chance of rain" {...both((h) => h.rainChance, (h) => h.precipChance)} zero format={(n) => `${Math.round(n)}%`} minSpan={100} />
+      </div>
+    </section>
+  );
+}
+
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -185,11 +255,14 @@ export function HourChart<T extends { time: number }>(props: {
   hours: T[];
   start: number;
   end: number;
-  value(h: T): number | null;
+  // The station's own. Left out of charts of what's coming.
+  value?(h: T): number | null;
   dots?(h: T): number | null;
   // A second, dashed line: the public weather.
   other?(h: T): number | null;
-  // A third, faint line behind them: what's usual.
+  // A dotted line: Tempest's forecast.
+  tempest?(h: T): number | null;
+  // A faint line behind them: what's usual.
   usual?(h: T): number | null;
   bars?: boolean;
   // The full page's larger chart, with more marks along both sides.
@@ -200,9 +273,11 @@ export function HourChart<T extends { time: number }>(props: {
   format(n: number): string;
   detail?(h: T): string;
 }) {
-  const { hours, start, end, value, dots, other, usual, format, big } = props;
+  const { hours, start, end, dots, other, tempest, usual, format, big } = props;
+  const measured = !!props.value;
+  const value = props.value ?? (() => null);
   const [at, setAt] = useState<number | null>(null);
-  const all = hours.flatMap((h) => [value(h), dots?.(h) ?? null, other?.(h) ?? null, usual?.(h) ?? null]).filter((n): n is number => n !== null);
+  const all = hours.flatMap((h) => [value(h), dots?.(h) ?? null, other?.(h) ?? null, tempest?.(h) ?? null, usual?.(h) ?? null]).filter((n): n is number => n !== null);
   if (!all.length) return null;
   let low = props.zero ? 0 : Math.min(...all);
   let high = Math.max(...all);
@@ -241,11 +316,11 @@ export function HourChart<T extends { time: number }>(props: {
   };
   const also = (h: T) =>
     [
+      ['Tempest forecast', tempest?.(h)],
       ['public', other?.(h)],
       ['usually', usual?.(h)],
     ]
-      .map(([label, n]) => (typeof n === 'number' ? `, ${label} ${format(n)}` : ''))
-      .join('');
+      .flatMap(([label, n]) => (typeof n === 'number' ? [`${label} ${format(n)}`] : []));
   const levels = big ? [0, 0.25, 0.5, 0.75, 1].map((f) => low + f * (high - low)) : [low, high];
   // Midnights (every few days over a month), or every four hours of one day.
   const marks: number[] = [];
@@ -254,8 +329,10 @@ export function HourChart<T extends { time: number }>(props: {
       const hour = new Date(t).getHours();
       if (slots <= 24 ? hour % 4 === 0 : hour === 0) marks.push(t);
     }
-  const every = Math.ceil(marks.length / 8);
+  const every = Math.ceil(marks.length / 16);
   const ticks = marks.filter((_, i) => i % every === 0);
+  // On a narrow screen only about five are named.
+  const named = Math.ceil(ticks.length / 5);
   const tickText = (t: number) => {
     const d = new Date(t);
     if (slots <= 24) return d.toLocaleString(undefined, { hour: 'numeric' });
@@ -269,12 +346,13 @@ export function HourChart<T extends { time: number }>(props: {
       <figcaption>
         <strong>{props.title}</strong>
         <span className="muted" aria-live="polite">
-          {picked ? `${when(picked.time)}: ${props.detail ? props.detail(picked) : pickedValue === null ? 'no reading' : format(pickedValue!)}${also(picked)}` : (props.total ?? props.note ?? '')}
+          {picked ? `${when(picked.time)}: ${[...(measured ? [props.detail ? props.detail(picked) : pickedValue === null ? 'no reading' : format(pickedValue!)] : []), ...also(picked)].join(', ')}` : (props.total ?? props.note ?? '')}
         </span>
       </figcaption>
-      {(other || usual) && (
+      {(other || tempest || usual) && (
         <div className="station-legend muted" aria-hidden>
-          <span className="station-key">Station</span>
+          {measured && <span className="station-key">Station</span>}
+          {tempest && <span className="station-key tempest">{measured ? 'Tempest forecast, a day ahead' : 'Tempest forecast'}</span>}
           {other && <span className="station-key other">Public weather</span>}
           {usual && <span className="station-key usual">Usual for the day</span>}
         </div>
@@ -310,6 +388,7 @@ export function HourChart<T extends { time: number }>(props: {
               })
             : <path d={line(value)} className="station-line" />}
           {other && <path d={line(other)} className="station-other" />}
+          {tempest && <path d={line(tempest)} className="station-tempest" />}
           {/* A dot is a zero-length round-capped line, so it stays round when the chart stretches. */}
           {dots && <path d={hours.map((h) => { const n = dots(h); return n === null ? '' : `M${x(h.time).toFixed(1)} ${y(n).toFixed(1)}h0`; }).join('')} className="station-dots" />}
           {picked && <line x1={x(picked.time)} x2={x(picked.time)} y1={0} y2={H} className="station-cross" />}
@@ -323,8 +402,8 @@ export function HourChart<T extends { time: number }>(props: {
       </div>
       {big ? (
         <div className="station-ticks" aria-hidden>
-          {ticks.map((t) => left(t) < 0.94 && (
-            <span key={t} style={{ left: `${left(t) * 100}%` }}>
+          {ticks.map((t, i) => left(t) < 0.97 && (
+            <span key={t} className={i % named ? 'minor' : undefined} style={{ left: `${left(t) * 100}%` }}>
               {tickText(t)}
             </span>
           ))}

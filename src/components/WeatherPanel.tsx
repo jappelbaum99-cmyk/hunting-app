@@ -5,6 +5,7 @@ import { askConfirm } from '@/components/ConfirmDialog';
 import { StationWeather } from '@/components/StationWeather';
 import type { ModelWeather } from '@/data/useModelWeather';
 import type { Station } from '@/data/useStation';
+import type { TempestOutlook } from '@/data/useTempestForecast';
 import { agoText, STATION_STALE_MS } from '@/lib/station';
 import { fetchFeedNow, weatherAddress } from '@/lib/stationFeed';
 
@@ -15,7 +16,34 @@ export interface PhoneWeather {
   address: string | null;
 }
 
-export function WeatherPanel({ station, now, phones, model, onClose }: { station: Station; now: number; model: ModelWeather; phones: PhoneWeather; onClose(): void }) {
+// The station's pin on the map.
+export interface StationPlace {
+  // Whether it's known where the station is.
+  known: boolean;
+  // Moved by hand from where Tempest has it.
+  moved: boolean;
+  unlocked: boolean;
+  onUnlock(on: boolean): void;
+  onReset(): void;
+}
+
+function PlaceRow({ place }: { place: StationPlace }) {
+  return (
+    <div className="station-place">
+      <button className={`pin-lock${place.unlocked ? ' unlocked' : ''}`} onClick={() => place.onUnlock(!place.unlocked)} aria-pressed={place.unlocked}>
+        {place.unlocked ? 'Lock pin' : place.known ? 'Unlock pin to move' : 'Put pin on the map'}
+      </button>
+      {place.moved && (
+        <button className="link-button" onClick={place.onReset}>
+          Put back where Tempest has it
+        </button>
+      )}
+      {place.unlocked && <p className="hint">Drag the blue pin on the map to where the station stands. It locks again when you press Lock pin or go back.</p>}
+    </div>
+  );
+}
+
+export function WeatherPanel({ station, place, now, phones, model, tempest, onClose }: { tempest: TempestOutlook; station: Station; place: StationPlace; now: number; model: ModelWeather; phones: PhoneWeather; onClose(): void }) {
   return (
     <div className="forecast station-view">
       <div className="forecast-header">
@@ -24,7 +52,7 @@ export function WeatherPanel({ station, now, phones, model, onClose }: { station
         </button>
         <h2>Weather</h2>
       </div>
-      {station.info === undefined ? <p className="empty">Looking for your station…</p> : station.info === null ? <Connect station={station} /> : <Readings station={station} now={now} model={model} />}
+      {station.info === undefined ? <p className="empty">Looking for your station…</p> : station.info === null ? <Connect station={station} /> : <Readings station={station} place={place} now={now} model={model} tempest={tempest} />}
       {(phones.save || phones.address) && <PhonesBlock key={phones.address} phones={phones} />}
     </div>
   );
@@ -144,7 +172,7 @@ function Connect({ station }: { station: Station }) {
   );
 }
 
-function Readings({ station, now, model }: { station: Station; now: number; model: ModelWeather }) {
+function Readings({ station, place, now, model, tempest }: { tempest: TempestOutlook; station: Station; place: StationPlace; now: number; model: ModelWeather }) {
   const [days, setDays] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const reading = station.now;
@@ -164,6 +192,7 @@ function Readings({ station, now, model }: { station: Station; now: number; mode
       ) : (
         <p className="station-name">{info.name}</p>
       )}
+      <PlaceRow place={place} />
       {(error ?? station.error) && (
         <p className="hint warn" role="alert">
           {error ?? station.error}
@@ -182,6 +211,8 @@ function Readings({ station, now, model }: { station: Station; now: number; mode
         onDays={setDays}
         loading={station.syncing}
         model={typeof info.lat === 'number' ? model : null}
+        tempest={tempest}
+        scored
         status={station.syncing && <p className="hint">Saving the station&apos;s history to this PC… The first time takes a minute.</p>}
         note={<p className="hint">Gusts in mph, rain in inches. Hourly readings are kept in the weather folder beside your hub data.</p>}
       />}

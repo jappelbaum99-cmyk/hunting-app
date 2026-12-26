@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('hub', {
   tempestPick: (stationId) => ipcRenderer.invoke('hub:tempestPick', stationId),
   tempestDisconnect: () => ipcRenderer.invoke('hub:tempestDisconnect'),
   tempestLatest: () => ipcRenderer.invoke('hub:tempestLatest'),
+  tempestForecast: () => ipcRenderer.invoke('hub:tempestForecast'),
+  tempestLogForecast: (rows) => ipcRenderer.invoke('hub:tempestLogForecast', rows),
   tempestSync: () => ipcRenderer.invoke('hub:tempestSync'),
   tempestHistory: (from, to) => ipcRenderer.invoke('hub:tempestHistory', from, to),
   tempestOpenTokens: () => ipcRenderer.invoke('hub:tempestOpenTokens'),

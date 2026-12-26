@@ -5,9 +5,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Icon } from '@/components/Icon';
-import { StationCompare } from '@/components/StationCompare';
-import { StationHistory, StationNowCard, type ShownLines } from '@/components/StationViews';
+import { StationCompare, StationScore } from '@/components/StationCompare';
+import { StationAlerts, StationHistory, StationNowCard, type ShownLines } from '@/components/StationViews';
 import type { ModelWeather } from '@/data/useModelWeather';
+import type { TempestOutlook } from '@/data/useTempestForecast';
 import { useUsualWeather } from '@/data/useUsualWeather';
 import type { StationHour, StationNow, StationPressure } from '@/lib/station';
 import { useEscape } from '@/lib/useEscape';
@@ -17,9 +18,9 @@ const KEY = 'hunting-hub-weather-lines';
 function loadShown(): ShownLines {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<ShownLines> | null;
-    return { model: saved?.model !== false, usual: saved?.usual !== false };
+    return { model: saved?.model !== false, tempest: saved?.tempest !== false, usual: saved?.usual !== false };
   } catch {
-    return { model: true, usual: true };
+    return { model: true, tempest: true, usual: true };
   }
 }
 
@@ -36,6 +37,10 @@ export function StationWeather(props: {
   note: ReactNode;
   // The public weather at the station. Null when it isn't known where the station is.
   model: ModelWeather | null;
+  // Tempest's own forecast. Null when it can't be had.
+  tempest: TempestOutlook | null;
+  // This hub keeps a record of how each forecast did.
+  scored?: boolean;
 }) {
   const { name, reading, hours, now, days, model } = props;
   const forecast = model?.forecast ?? null;
@@ -52,6 +57,7 @@ export function StationWeather(props: {
   };
   const view = (big: boolean) => (
     <>
+      <StationAlerts reading={reading} hours={hours} now={now} />
       <StationNowCard reading={reading} hours={hours} now={now} trend={props.trend} forecast={shown.model ? forecast : null} usual={shown.usual ? usual : null} />
       <StationHistory
         hours={hours}
@@ -64,9 +70,17 @@ export function StationWeather(props: {
         big={big}
         forecast={forecast}
         usual={usual}
+        tempest={props.tempest}
         shown={shown}
-        onShown={model ? change : undefined}
-        compare={model && <StationCompare name={name} reading={reading} hours={hours} model={model} usual={usual} now={now} days={days} />}
+        onShown={model || props.tempest?.forecast ? change : undefined}
+        compare={
+          model && (
+            <>
+              <StationCompare name={name} reading={reading} hours={hours} model={model} usual={usual} now={now} days={days} tempest={!!props.tempest?.forecast} scored={props.scored} />
+              {props.scored && props.tempest?.forecast && <StationScore forecast={forecast} log={props.tempest.log} hours={hours} now={now} />}
+            </>
+          )
+        }
       />
     </>
   );

@@ -4,6 +4,8 @@ import { fetchForecast, type Forecast } from '@/lib/weather';
 
 const STALE_MS = 60 * 60_000;
 const DAYS = 31;
+// And a little ahead, beside Tempest's own forecast.
+const DAYS_AHEAD = 3;
 // What Open-Meteo picks for the US anyway (NOAA's), named so the tab can say so for sure.
 const NOAA_US = 'gfs_seamless';
 
@@ -17,7 +19,7 @@ export interface ModelWeather {
   error: string | null;
 }
 
-// Open-Meteo's estimate of the last month at the weather station, to hold the
+// Open-Meteo's estimate of the last month and next few days at the weather station, to hold the
 // station's own readings against. Fetched while it's needed, once an hour.
 export function useModelWeather(at: { lat?: number | null; lng?: number | null } | null | undefined, active: boolean): ModelWeather {
   // About half a mile, so a small move of the station doesn't fetch again.
@@ -37,7 +39,7 @@ export function useModelWeather(at: { lat?: number | null; lng?: number | null }
       return () => clearTimeout(timer);
     }
     const controller = new AbortController();
-    fetchForecast(lat, lng, controller.signal, { start: localDate(Date.now() - DAYS * 86_400_000), end: localDate(Date.now()) }, 0, NOAA_US).then(
+    fetchForecast(lat, lng, controller.signal, { start: localDate(Date.now() - DAYS * 86_400_000), end: localDate(Date.now() + DAYS_AHEAD * 86_400_000) }, 0, NOAA_US).then(
       (f) => {
         setForecast(f);
         setError(null);
