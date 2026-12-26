@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { cutOut, fitInside, sticksOut } from '@/lib/fitInside';
-import { matchStretch, removeSpikes } from '@/lib/snap';
+import { edgesFacing, followDrawn, followReshaped, matchStretch, removeSpikes } from '@/lib/snap';
 import { M, P, ring } from '@/test/helpers';
 
 const property = ring([0, 0], [1000, 0], [1000, 1000], [0, 1000]);
@@ -83,5 +83,37 @@ describe('Line up part of an edge', () => {
   it('removes a spike where the outline doubles back', () => {
     const spiky = [P(0, 0), P(100, 0), P(150, 0), P(100.5, 0.5), P(100, 100), P(0, 100)];
     expect(removeSpikes(spiky).length).toBeLessThan(spiky.length);
+  });
+});
+
+describe('Edges close to the property line', () => {
+  // Timber with an opening whose bottom edge stops 4 m short of the property line.
+  const opening = ring([400, 4], [600, 4], [600, 200], [400, 200]);
+  const timber = { type: 'Polygon' as const, coordinates: [property, opening] };
+  const bent = ring([0, 0], [500, -10], [1000, 0], [1000, 1000], [0, 1000]);
+
+  it('keeps reshaped corners where they were put', () => {
+    expect(followReshaped(opening, [property])).toBe(opening);
+    // One end on the line, the other just off it.
+    const half = ring([400, 0], [600, 4], [600, 200], [400, 200]);
+    expect(followReshaped(half, [property])).toBe(half);
+  });
+
+  it('still follows bends between two corners on the line', () => {
+    const shape = ring([0, 0], [1000, 0], [1000, 200], [0, 200]);
+    expect(followReshaped(shape, [bent]).map(M)).toContainEqual([500, -10]);
+  });
+
+  it('a new shape follows the line, but not where it was drawn along a neighbor', () => {
+    expect(followDrawn(opening, [property], [property, opening])).toBe(opening);
+    expect(Math.min(...followDrawn(opening, [property], [property]).map((p) => M(p)[1]))).toBe(0);
+  });
+
+  it('lines a shape up with the opening it sits in', () => {
+    const shape = ring([400, 0], [600, 0], [600, 200], [400, 200]).slice(0, -1);
+    expect(edgesFacing(shape, timber)).toEqual([opening]);
+    const lined = matchStretch(shape, 0, 1, edgesFacing(shape, timber))!.ring.map(M);
+    expect(Math.min(...lined.map((p) => p[1]))).toBe(4);
+    expect(edgesFacing(ring([1100, 0], [1200, 0], [1200, 100]), timber)).toHaveLength(2);
   });
 });

@@ -138,7 +138,7 @@ export function SettingsPanel({ settings, onChange, onClose, onImportPhone, onSe
         </ul>
         <p className="hint">
           While drawing a section or area, a click near the property line (or another section, area or trail) lands exactly on it, and on
-          its corners first. When you finish, edges you drew close to the property line, or along a trail or road (with that on), move onto it. An orange ring shows when it will snap.
+          its corners first. When you finish, edges you drew close to the property line, or along a trail or road (with that on), move onto it. Edges drawn along a neighbor stay there, and when you reshape a saved one its corners stay where you put them. An orange ring shows when it will snap.
         </p>
       </section>
 

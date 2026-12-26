@@ -5,7 +5,7 @@ import booleanIntersects from '@turf/boolean-intersects';
 import { newRecordFields, useHubData } from '@/data/HubDataProvider';
 import { pointsToPolygon, propertyContaining } from '@/lib/geo';
 import { TRAIL_KINDS, trailParts, withParts } from '@/lib/trails';
-import { followNearbyLines, followTrail, MATCH_REACH_M, matchStretch, ringsOf as ringsOfShapes, TRAIL_FOLLOW_DISTANCE_M } from '@/lib/snap';
+import { edgesFacing, followDrawn, followReshaped, followTrail, MATCH_REACH_M, matchStretch, ringsOf as ringsOfShapes, TRAIL_FOLLOW_DISTANCE_M } from '@/lib/snap';
 import { cutOut, fitInside, sticksOut } from '@/lib/fitInside';
 import { areaTypeInfo } from '@/lib/styles';
 import type { AreaGeometry, MapArea, MapTrail, Section, Selection } from '@/types/models';
@@ -132,17 +132,17 @@ export function useShapeEditing({ hub, mode, setMode, setSelection, setNotice }:
     } else if (mode.target === 'section') {
       const s = hub.sections.find((r) => r.id === mode.id);
       if (s) {
-        // Stretches left close to the property line land exactly on it, as they do when drawing.
+        // Edges with both ends on the property line follow its bends; other corners stay where they were put.
         const lines = ringsOfShapes(hub.properties.map((p) => p.boundary));
         const followed = hub.settings.snapping.enabled
           ? editRings.map((ring) => {
               const closed = [...ring, ring[0]];
-              const result = followNearbyLines(closed, lines);
+              const result = followReshaped(closed, lines);
               return result === closed ? ring : result.slice(0, -1);
             })
           : editRings;
         hub.saveSection({ ...s, geometry: withRings(s.geometry, followed) });
-        if (followed.some((ring, i) => ring !== editRings[i])) setNotice(`${s.name} now follows the property line where it runs close to it.`);
+        if (followed.some((ring, i) => ring !== editRings[i])) setNotice(`${s.name} now follows the property line's bends where its corners sit on it.`);
       }
     }
     // Shared corners: the same corner on neighboring areas and sections moves too.
@@ -152,17 +152,17 @@ export function useShapeEditing({ hub, mode, setMode, setSelection, setNotice }:
     } else if (mode.target === 'area') {
       const a = hub.areas.find((r) => r.id === mode.id);
       if (a) {
-        // Stretches left close to the property line land exactly on it, as with sections.
+        // Edges with both ends on the property line follow its bends, as with sections.
         const lines = ringsOfShapes(hub.properties.map((p) => p.boundary));
         const followed = hub.settings.snapping.enabled
           ? editRings.map((ring) => {
               const closed = [...ring, ring[0]];
-              const result = followNearbyLines(closed, lines);
+              const result = followReshaped(closed, lines);
               return result === closed ? ring : result.slice(0, -1);
             })
           : editRings;
         hub.saveArea({ ...a, geometry: withRings(a.geometry, followed) });
-        if (followed.some((ring, i) => ring !== editRings[i])) setNotice(`${a.name} now follows the property line where it runs close to it.`);
+        if (followed.some((ring, i) => ring !== editRings[i])) setNotice(`${a.name} now follows the property line's bends where its corners sit on it.`);
       }
     } else {
       const t = hub.trails.find((r) => r.id === mode.id);
@@ -246,7 +246,7 @@ export function useShapeEditing({ hub, mode, setMode, setSelection, setNotice }:
             ? hub.properties.find((p) => p.id === hit.id)
             : null;
     const trail = hit.kind === 'trail' ? hub.trails.find((t) => t.id === hit.id) : null;
-    const targets = found ? ringsOfShapes(['boundary' in found ? found.boundary : found.geometry]) : trail ? trailParts(trail) : [];
+    const targets = found ? 'boundary' in found ? ringsOfShapes([found.boundary]) : edgesFacing(editRings[stretch.ring], found.geometry) : trail ? trailParts(trail) : [];
     const name = found ? (hit.kind === 'property' ? `the property line of ${found.name}` : found.name) : (trail?.name ?? 'the trail');
     const result = matchStretch(editRings[stretch.ring], stretch.picks[0], stretch.picks[1], targets, targets.map(() => hit.kind === 'trail'));
     setStretch(null);
@@ -390,7 +390,7 @@ export function useShapeEditing({ hub, mode, setMode, setSelection, setNotice }:
       if (followed.names.length) setNotice(followedNote(record.name, followed.names).trim());
     } else if (mode.target === 'section') {
       const drawn = geometry.coordinates[0];
-      const ring = hub.settings.snapping.enabled ? followNearbyLines(drawn, ringsOfShapes(hub.properties.map((p) => p.boundary))) : drawn;
+      const ring = hub.settings.snapping.enabled ? followDrawn(drawn, ringsOfShapes(hub.properties.map((p) => p.boundary)), ringsOfShapes([...hub.areas, ...hub.sections].map((n) => n.geometry))) : drawn;
       const record = {
         ...newRecordFields(),
         propertyId: propertyContaining(hub.properties, draftPoints[0])?.id ?? null,
@@ -405,7 +405,7 @@ export function useShapeEditing({ hub, mode, setMode, setSelection, setNotice }:
     } else {
       const label = areaTypeInfo(mode.areaType, hub.settings).label;
       const drawn = geometry.coordinates[0];
-      const ring = hub.settings.snapping.enabled ? followNearbyLines(drawn, ringsOfShapes(hub.properties.map((p) => p.boundary))) : drawn;
+      const ring = hub.settings.snapping.enabled ? followDrawn(drawn, ringsOfShapes(hub.properties.map((p) => p.boundary)), ringsOfShapes([...hub.areas, ...hub.sections].map((n) => n.geometry))) : drawn;
       const record = {
         ...newRecordFields(),
         propertyId: propertyContaining(hub.properties, draftPoints[0])?.id ?? null,

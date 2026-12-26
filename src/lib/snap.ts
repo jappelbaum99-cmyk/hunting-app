@@ -1,6 +1,7 @@
 // Snapping while drawing: a click near an existing line lands exactly on it,
 // so sections and areas share the property line instead of almost touching it.
 // Distances are measured on screen, so snapping feels the same at any zoom.
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import type { Position } from 'geojson';
 
 import type { AreaGeometry } from '@/types/models';
@@ -75,8 +76,11 @@ interface NearLine {
 // Snapped clicks still leave gaps, because the straight edges between them cut
 // across a boundary's bends. Where a closed ring runs close to one of the
 // closed lines, this swaps that stretch for the line itself, so the two share
-// an edge. Returns the same ring when nothing changes.
-export function followNearbyLines(ring: Position[], lines: Position[][], distanceM = FOLLOW_DISTANCE_M, minLengthM = FOLLOW_MIN_LENGTH_M): Position[] {
+// an edge. Returns the same ring when nothing changes. Edges `keep` says yes to
+// stay as drawn, however close they run.
+export function followNearbyLines(ring: Position[], lines: Position[][], keep: (a: Position, b: Position) => boolean = () => false): Position[] {
+  const distanceM = FOLLOW_DISTANCE_M;
+  const minLengthM = FOLLOW_MIN_LENGTH_M;
   if (ring.length < 4 || lines.length === 0) return ring;
 
   // Flat meters are accurate enough across one property.
@@ -119,6 +123,7 @@ export function followNearbyLines(ring: Position[], lines: Position[][], distanc
   const stepM = distanceM / 3;
   const samples: { at: Position; corner: boolean; near: NearLine | null }[] = [];
   let perimeter = 0;
+  const kept = ring.slice(0, -1).map((p, i) => keep(p, ring[i + 1]));
   for (let i = 0; i < ring.length - 1; i++) {
     const [a, b] = [ring[i], ring[i + 1]];
     const length = gapM(a, b);
@@ -126,7 +131,10 @@ export function followNearbyLines(ring: Position[], lines: Position[][], distanc
     const steps = Math.max(1, Math.ceil(length / stepM));
     for (let s = 0; s < steps; s++) {
       const at = [a[0] + (s / steps) * (b[0] - a[0]), a[1] + (s / steps) * (b[1] - a[1])];
-      samples.push({ at, corner: s === 0, near: nearestLine(at) });
+      let near = s > 0 && kept[i] ? null : nearestLine(at);
+      // A kept edge's end stays put too, unless it's on the line already.
+      if (s === 0 && near && (kept[i] || kept[(i + kept.length - 1) % kept.length]) && gapM(at, near.at) > ON_LINE_M) near = null;
+      samples.push({ at, corner: s === 0, near });
     }
   }
   const sameLine = (a: NearLine | null, b: NearLine | null) => (a && b ? a.line === b.line : a === b);
@@ -200,6 +208,40 @@ export function followNearbyLines(ring: Position[], lines: Position[][], distanc
   // Keep what was drawn if following would collapse the shape, as with a thin
   // strip whose two long sides are both near the line.
   return cleaned.length >= 4 && areaM2(cleaned) >= areaM2(ring) / 2 ? cleaned : ring;
+}
+
+// A corner this close to a line is on it.
+const ON_LINE_M = 0.1;
+
+const onLines = (p: Position, lines: Position[][]) => {
+  const L = localOf(p);
+  return lines.some((line) => toLine(L, p, line) <= ON_LINE_M);
+};
+
+// A new shape follows the property line where it's drawn close to it, except
+// along edges drawn on a neighbor's: those were lined up with it on purpose.
+export function followDrawn(ring: Position[], lines: Position[][], neighbors: Position[][]): Position[] {
+  return followNearbyLines(ring, lines, (a, b) => {
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    return neighbors.some((n) => [a, b, mid].every((p) => onLines(p, [n]))) && ![a, b, mid].every((p) => onLines(p, lines));
+  });
+}
+
+// A reshaped one keeps its corners where they were put. Only an edge with both
+// ends on the property line follows the line's bends between them.
+export function followReshaped(ring: Position[], lines: Position[][]): Position[] {
+  const next = followNearbyLines(ring, lines, (a, b) => !(onLines(a, lines) && onLines(b, lines)));
+  // No bends to add: nothing to change.
+  return next.length === ring.length ? ring : next;
+}
+
+// The outlines of an area to line a shape up with: the opening the shape sits
+// in, if it sits in one, not the area's far side.
+export function edgesFacing(shape: Position[], geometry: AreaGeometry): Position[][] {
+  const middle = [shape.reduce((t, p) => t + p[0], 0) / shape.length, shape.reduce((t, p) => t + p[1], 0) / shape.length];
+  const holes = (geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates).flatMap((poly) => poly.slice(1));
+  const around = holes.filter((h) => booleanPointInPolygon(middle, { type: 'Polygon', coordinates: [h] }));
+  return around.length ? around : ringsOf([geometry]);
 }
 
 // How far a shape's edge can be from a trail and still be pulled onto it, and
