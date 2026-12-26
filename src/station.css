@@ -128,13 +128,13 @@
 }
 
 .station-line {
-  stroke: var(--accent);
+  stroke: #d96f17;
   stroke-width: 2;
   stroke-linejoin: round;
 }
 
 .station-bar {
-  fill: var(--accent);
+  fill: #d96f17;
 }
 
 .station-dots {
@@ -153,20 +153,13 @@
   stroke-linecap: round;
 }
 
-.station-high,
-.station-low {
+.station-level {
   position: absolute;
   right: 0;
   color: var(--muted);
   font-size: 11px;
-}
-
-.station-high {
-  top: -3px;
-}
-
-.station-low {
-  bottom: -3px;
+  line-height: 1;
+  transform: translateY(-50%);
 }
 
 .station-times {
@@ -280,10 +273,6 @@
   text-align: left;
 }
 
-.station-compare .station-line {
-  stroke: #d96f17;
-}
-
 .station-plot path.station-other {
   stroke: #1f97c9;
   stroke-width: 2;
@@ -364,4 +353,156 @@
 .station-versus :is(th, td):not(:first-child) {
   padding-left: 4px;
   padding-right: 4px;
+}
+
+/* Which lines show with the station's. */
+.station-controls {
+  display: grid;
+  gap: 8px;
+}
+
+.station-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.station-toggles button {
+  opacity: 0.6;
+}
+
+.station-toggles button.on {
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+
+.station-now-others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.station-charts {
+  display: grid;
+  gap: 10px;
+}
+
+.station-full-open {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  align-self: flex-start;
+  gap: 8px;
+}
+
+/* The full page: over everything, with larger charts. */
+.station-page {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--dark-brown);
+  color: var(--text);
+}
+
+.station-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 12px max(18px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+}
+
+.station-page-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.station-page-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 14px max(18px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.station-page-body > * {
+  flex-shrink: 0;
+}
+
+.station-controls.big {
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 10px 0;
+  background: var(--dark-brown);
+}
+
+.station-charts.big {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+}
+
+/* Two rows of charts fit a window, so all four show at once. */
+.station-chart.big .station-plot svg {
+  height: clamp(190px, calc((100vh - 500px) / 2), 420px);
+}
+
+.station-ticks {
+  position: relative;
+  height: 18px;
+  margin: 6px 68px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.station-ticks span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.station-page .station-compare,
+.station-page .station-days-block {
+  width: 100%;
+  max-width: 760px;
+}
+
+@media (max-width: 600px) {
+  .station-ticks span:nth-child(even) {
+    display: none;
+  }
+}
+
+.station-page .station-ranges button {
+  white-space: nowrap;
+}
+
+/* A phone held sideways: a whole chart fits. */
+@media (max-height: 500px) {
+  .station-page-head {
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-bottom: 6px;
+  }
+
+  .station-page-head button {
+    padding: 8px 14px;
+  }
+
+  .station-controls.big {
+    position: static;
+  }
+
+  .station-chart.big .station-plot svg {
+    height: max(130px, calc(100vh - 170px));
+  }
 }

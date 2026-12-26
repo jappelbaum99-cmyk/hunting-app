@@ -1,13 +1,11 @@
 // The station beside the public weather for the same spot (Open-Meteo's estimate),
 // on the hub's Weather tab and the phone's, with what's usual for those days.
-import { HourChart } from '@/components/StationViews';
 import type { ModelWeather } from '@/data/useModelWeather';
-import { useUsualWeather } from '@/data/useUsualWeather';
 import type { StationHour, StationNow } from '@/lib/station';
 import { comparePairs, summarize, type Side } from '@/lib/stationCompare';
 import { compassPointOf } from '@/lib/standRating';
 import { placeFrom } from '@/lib/trails';
-import { usualAt, usualOver } from '@/lib/usualWeather';
+import { usualAt, usualOver, type UsualWeather } from '@/lib/usualWeather';
 import { inHg, weatherAt } from '@/lib/weather';
 
 type Row = { label: string; side: Side | null; usual?: number | null; show(n: number): string; places: number; more: string; less: string };
@@ -27,6 +25,9 @@ const hundredths = (n: number) => n.toFixed(2);
 const temp = { show: degrees, places: 0, more: 'warmer', less: 'colder' };
 // The unit is in the row's name, so four columns fit a phone.
 const wind = { show: whole, places: 0, more: 'stronger', less: 'lighter' };
+
+// A map square's middle, to look up on any map.
+const spot = (at: { lat: number; lng: number }) => `${at.lat.toFixed(3)}, ${at.lng.toFixed(3)}`;
 
 function Table({ rows, caption, usual }: { rows: Row[]; caption: string; usual: boolean }) {
   return (
@@ -62,9 +63,8 @@ function Table({ rows, caption, usual }: { rows: Row[]; caption: string; usual: 
   );
 }
 
-export function StationCompare({ name, reading, hours, model, now, days }: { name: string; reading: StationNow; hours: StationHour[]; model: ModelWeather; now: number; days: number }) {
+export function StationCompare({ name, reading, hours, model, usual, now, days }: { name: string; reading: StationNow; hours: StationHour[]; model: ModelWeather; usual: UsualWeather | null; now: number; days: number }) {
   const { forecast } = model;
-  const usual = useUsualWeather(forecast);
   const end = Math.floor(now / 3600_000) * 3600_000;
   const start = end - (days * 24 - 1) * 3600_000;
   const pairs = forecast ? comparePairs(hours, forecast, start, now) : [];
@@ -76,8 +76,6 @@ export function StationCompare({ name, reading, hours, model, now, days }: { nam
   const period = days === 1 ? 'Last 24 hours' : `Last ${days} days`;
   const by = sum?.temp ? Math.round(sum.temp.station) - Math.round(sum.temp.model) : 0;
   const when = (time: number) => new Date(time).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
-  const names = ['Station', 'Public weather', ...(usual ? ['Usual for the day'] : [])];
-  const withUsual = (text: string, n: number | undefined, show: (n: number) => string) => (n === undefined ? text : `${text}, usually ${show(n)}`);
   return (
     <section className="station-compare">
       <h2>Your station and the public weather</h2>
@@ -90,13 +88,15 @@ export function StationCompare({ name, reading, hours, model, now, days }: { nam
           </div>
           <div>
             <dt className="station-key other">Public weather</dt>
-            <dd>{forecast.grid ? `Open-Meteo's estimate for the area around a point ${placeFrom([forecast.lng, forecast.lat], [forecast.grid.lng, forecast.grid.lat])} the station` : "Open-Meteo's estimate for the area around the station"}</dd>
+            <dd>
+              Not one station. It&apos;s NOAA&apos;s US weather model, which blends official stations, radar, satellites and balloons into a value for each map square about 2 miles across. {forecast.grid ? `Yours is centered at ${spot(forecast.grid)}, ${placeFrom([forecast.lng, forecast.lat], [forecast.grid.lng, forecast.grid.lat])} the station.` : ''} From Open-Meteo.
+            </dd>
           </div>
           {usual && (
             <div>
               <dt className="station-key usual">Usual for the day</dt>
               <dd>
-                Average of the same dates, {usual.years[0]} to {usual.years[1]}, from Open-Meteo&apos;s history{usual.grid && ` for the area around a point ${placeFrom([forecast.lng, forecast.lat], [usual.grid.lng, usual.grid.lat])} the station`}
+                Average of the same dates, {usual.years[0]} to {usual.years[1]}, from Open-Meteo&apos;s history (the European weather center&apos;s models).{usual.grid && ` The square is centered at ${spot(usual.grid)}, ${placeFrom([forecast.lng, forecast.lat], [usual.grid.lng, usual.grid.lat])} the station.`}
               </dd>
             </div>
           )}
@@ -141,8 +141,6 @@ export function StationCompare({ name, reading, hours, model, now, days }: { nam
               { label: 'Rain, inches', side: sum.rain, usual: normal?.rainIn, show: hundredths, places: 2, more: 'more', less: 'less' },
             ]}
           />
-          <HourChart title="Temperature" names={names} hours={pairs} start={start} end={end} value={(p) => p.station.tempF} other={(p) => p.model.tempF} usual={(p) => usualAt(usual, p.time)?.tempF ?? null} format={degrees} minSpan={10} detail={(p) => withUsual(`${p.station.tempF === null ? '–' : degrees(p.station.tempF)} and ${degrees(p.model.tempF)}`, usualAt(usual, p.time)?.tempF, degrees)} />
-          <HourChart title="Wind" names={names} hours={pairs} start={start} end={end} value={(p) => p.station.windMph} other={(p) => p.model.windMph} usual={(p) => usualAt(usual, p.time)?.windMph ?? null} zero format={mph} minSpan={10} detail={(p) => withUsual(`${p.station.windMph === null ? '–' : mph(p.station.windMph)} and ${mph(p.model.windMph)}`, usualAt(usual, p.time)?.windMph, mph)} />
         </>
       )}
       {forecast && !sum && <p className="muted">No hours to compare yet for this time.</p>}

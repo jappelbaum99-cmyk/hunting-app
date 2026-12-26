@@ -2,6 +2,7 @@
 // apart they are, and the forecast corrected by what the station usually shows.
 import { mainWind, type StationHour } from '@/lib/station';
 import { metersBetween } from '@/lib/trails';
+import { usualAt, type UsualWeather } from '@/lib/usualWeather';
 import { type Forecast, type ForecastHour } from '@/lib/weather';
 
 const HOUR = 3600_000;
@@ -51,6 +52,33 @@ export function comparePairs(hours: StationHour[], model: Forecast, from: number
     const station = measuredAt(byTime, m.time, now);
     return station ? [{ time: m.time, station, model: m }] : [];
   });
+}
+
+// The station's hour beside the public weather's and the usual, for the charts.
+// Station hours are averages, so the public temperature, wind and pressure are
+// averaged across the hour too, and its rain is the hour's own.
+export interface LineHour {
+  time: number;
+  station: StationHour | null;
+  model: { tempF: number; windMph: number; pressureHpa: number; rainIn: number } | null;
+  usual: { tempF: number; windMph: number } | null;
+}
+
+export function hourlyLines(hours: StationHour[], forecast: Forecast | null, usual: UsualWeather | null, start: number, end: number): LineHour[] {
+  const measured = new Map(hours.map((h) => [h.time, h]));
+  const estimated = new Map(forecast?.hours.map((h) => [h.time, h]) ?? []);
+  const out: LineHour[] = [];
+  for (let time = start; time <= end; time += HOUR) {
+    const a = estimated.get(time);
+    const b = estimated.get(time + HOUR);
+    out.push({
+      time,
+      station: measured.get(time) ?? null,
+      model: a && b ? { tempF: (a.tempF + b.tempF) / 2, windMph: (a.windMph + b.windMph) / 2, pressureHpa: (a.pressureHpa + b.pressureHpa) / 2, rainIn: b.precipIn } : null,
+      usual: usualAt(usual, time),
+    });
+  }
+  return out;
 }
 
 export interface Side {

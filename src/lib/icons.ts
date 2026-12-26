@@ -52,6 +52,7 @@ const ICON_SHAPES = {
   chart: '<path d="M4 20h16"/><path d="M6.5 16.5v-5M11 16.5V7M15.5 16.5v-7M20 16.5V4.5"/>',
   arrow: '<path d="M12 20V4.5M6 10.5 12 4.5l6 6"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  expand: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
   minus: '<path d="M5 12h14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   'chevron-right': '<path d="M9.5 5.5 16 12l-6.5 6.5"/>',

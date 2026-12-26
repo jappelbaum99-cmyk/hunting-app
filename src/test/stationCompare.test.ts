@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { scoreWindow, summarizeCameras } from '@/lib/deerActivity';
 import { reportWeather, withMeasured } from '@/lib/reports';
 import { campWeatherToSend, stationPin, type StationHour, type StationNow } from '@/lib/station';
-import { comparePairs, localForecast, measuredDuring, nearStation, summarize } from '@/lib/stationCompare';
+import { comparePairs, hourlyLines, localForecast, measuredDuring, nearStation, summarize } from '@/lib/stationCompare';
 import type { Forecast, ForecastHour } from '@/lib/weather';
 
 const HOUR = 3600_000;
@@ -87,5 +87,18 @@ describe('The station beside Open-Meteo', () => {
     expect(sent).not.toContain('38.123');
     expect(stationPin(info, now, NOW)).toMatchObject({ temp: '36°F', rain: 'Rain today 0.10 in, 0.04 in the last hour' });
     expect(stationPin({ ...info, lat: null }, now, NOW)).toBeNull();
+  });
+});
+
+describe('Lines drawn with the station', () => {
+  it("averages the public weather across the station's hour, and takes that hour's rain", () => {
+    const t = new Date(2026, 11, 20, 8).getTime();
+    const at = (time: number, tempF: number, precipIn: number) => ({ time, tempF, windMph: 4, gustMph: 0, windFromDeg: 0, precipChance: 0, precipIn, humidity: 0, cloudCover: 0, pressureHpa: 1000 });
+    const forecast = { fetchedAt: 0, lat: 0, lng: 0, days: [], hours: [at(t, 40, 0.5), at(t + 3600_000, 44, 0.1)] };
+    const rows = hourlyLines([], forecast, null, t, t + 3600_000);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ station: null, usual: null, model: { tempF: 42, rainIn: 0.1 } });
+    // No next hour to average with.
+    expect(rows[1].model).toBeNull();
   });
 });

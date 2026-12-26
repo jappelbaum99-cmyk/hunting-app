@@ -4,6 +4,8 @@ import { fetchForecast, type Forecast } from '@/lib/weather';
 
 const STALE_MS = 60 * 60_000;
 const DAYS = 31;
+// What Open-Meteo picks for the US anyway (NOAA's), named so the tab can say so for sure.
+const NOAA_US = 'gfs_seamless';
 
 const localDate = (time: number) => {
   const d = new Date(time);
@@ -35,7 +37,7 @@ export function useModelWeather(at: { lat?: number | null; lng?: number | null }
       return () => clearTimeout(timer);
     }
     const controller = new AbortController();
-    fetchForecast(lat, lng, controller.signal, { start: localDate(Date.now() - DAYS * 86_400_000), end: localDate(Date.now()) }).then(
+    fetchForecast(lat, lng, controller.signal, { start: localDate(Date.now() - DAYS * 86_400_000), end: localDate(Date.now()) }, 0, NOAA_US).then(
       (f) => {
         setForecast(f);
         setError(null);

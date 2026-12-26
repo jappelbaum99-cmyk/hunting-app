@@ -1,7 +1,6 @@
 import { type ReactNode } from 'react';
 
-import { StationCompare } from '@/components/StationCompare';
-import { StationHistory, StationNowCard } from '@/components/StationViews';
+import { StationWeather } from '@/components/StationWeather';
 import { useModelWeather } from '@/data/useModelWeather';
 import type { StationFeed } from '@/field/useStationFeed';
 import { stationFresh } from '@/field/StationCard';
@@ -27,14 +26,16 @@ export function WeatherTab(props: { feed: StationFeed | null; hasAddress: boolea
         {feed && !stationFresh(feed.reading.time, now) && <p className="field-warn">Measured {agoText(feed.reading.time, now)}, so it may have changed.</p>}
         {feed && (
           <>
-            <StationNowCard reading={feed.reading} hours={feed.hours} now={now} trend={feed.trend} />
-            <StationHistory
+            <StationWeather
+              name={feed.name}
+              reading={feed.reading}
+              trend={feed.trend}
               hours={feed.hours}
               now={now}
               days={props.days}
               onDays={props.onDays}
               loading={props.loading}
-              compare={feed.near && <StationCompare name={feed.name} reading={feed.reading} hours={feed.hours} model={model} now={now} days={props.days} />}
+              model={feed.near ? model : null}
               status={
                 props.loading && feed.direct ? (
                   <p className="field-hint">Getting the station&apos;s history…</p>

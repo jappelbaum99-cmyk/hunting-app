@@ -2,8 +2,7 @@
 import { useState } from 'react';
 
 import { askConfirm } from '@/components/ConfirmDialog';
-import { StationCompare } from '@/components/StationCompare';
-import { StationHistory, StationNowCard } from '@/components/StationViews';
+import { StationWeather } from '@/components/StationWeather';
 import type { ModelWeather } from '@/data/useModelWeather';
 import type { Station } from '@/data/useStation';
 import { agoText, STATION_STALE_MS } from '@/lib/station';
@@ -172,19 +171,20 @@ function Readings({ station, now, model }: { station: Station; now: number; mode
       )}
       {stale && <p className="hint warn">The last reading came in {agoText(reading.time, now)}. Check that the station&apos;s hub has power and internet.</p>}
 
-      {reading && <StationNowCard reading={reading} hours={station.hours} now={now} />}
       {!reading && !station.error && <p className="empty">Getting the latest reading…</p>}
 
-      <StationHistory
+      {reading && <StationWeather
+        name={info.name}
+        reading={reading}
         hours={station.hours}
         now={now}
         days={days}
         onDays={setDays}
         loading={station.syncing}
-        compare={reading && typeof info.lat === 'number' && <StationCompare name={info.name} reading={reading} hours={station.hours} model={model} now={now} days={days} />}
+        model={typeof info.lat === 'number' ? model : null}
         status={station.syncing && <p className="hint">Saving the station&apos;s history to this PC… The first time takes a minute.</p>}
         note={<p className="hint">Gusts in mph, rain in inches. Hourly readings are kept in the weather folder beside your hub data.</p>}
-      />
+      />}
 
       <p className="hint forecast-source">
         Data from{' '}

@@ -77,6 +77,8 @@ export async function fetchForecast(
   // With the next few days: this many past days too (the deer activity score
   // compares the forecast with the last few days' temperatures).
   pastDays = 0,
+  // Which weather model; Open-Meteo picks without it.
+  model?: string,
 ): Promise<Forecast> {
   const params = new URLSearchParams({
     latitude: lat.toFixed(4),
@@ -109,6 +111,7 @@ export async function fetchForecast(
     params.set('forecast_days', String(FORECAST_DAYS));
     if (pastDays > 0) params.set('past_days', String(pastDays));
   }
+  if (model) params.set('models', model);
   const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, { signal });
   if (!response.ok) throw new Error(`Weather service answered ${response.status}`);
   const data = (await response.json()) as OpenMeteoResponse;
