@@ -6,6 +6,9 @@ import { formatPressure, inHg, type PressureTrend } from '@/lib/weather';
 export interface StationInfo {
   stationId: number;
   name: string;
+  // Where it is, when Tempest says. Stays on this PC, except rounded in `near` below.
+  lat?: number | null;
+  lng?: number | null;
   // Every station in the account, for picking another.
   stations: { stationId: number; name: string }[];
 }
@@ -133,11 +136,27 @@ export function stationTeaser(info: StationInfo | null | undefined, reading: Sta
   return [temp, wind].filter(Boolean).join(' · ') || info.name;
 }
 
+// The station's map pin and what its popout says, or null when it isn't known where it is.
+export function stationPin(info: StationInfo | null | undefined, reading: StationNow | null, now: number): { at: [number, number]; name: string; temp: string; rain: string; age: string } | null {
+  if (!info || typeof info.lat !== 'number' || typeof info.lng !== 'number') return null;
+  const rain = reading?.rainTodayIn ?? null;
+  const lastHour = reading?.rainHourIn ?? 0;
+  return {
+    at: [info.lng, info.lat],
+    name: info.name,
+    temp: typeof reading?.tempF === 'number' ? `${Math.round(reading.tempF)}°F` : 'No reading',
+    rain: rain === null ? 'Rain today unknown' : `Rain today ${rain.toFixed(2)} in${lastHour >= 0.005 ? `, ${lastHour.toFixed(2)} in the last hour` : ''}`,
+    age: reading ? `Measured ${agoText(reading.time, now)}` : 'Waiting for the station',
+  };
+}
+
 // The station for the camp's phones, kept on the camp document: the newest
-// reading and the last day's hours. Never the token or where the station is.
+// reading and the last day's hours. Never the token, or just where the station is.
 export interface CampWeather {
   stationId: number;
   name: string;
+  // The station to about half a mile, so phones can look up Open-Meteo there too.
+  near?: { lat: number; lng: number } | null;
   now: StationNow;
   pressure: StationPressure | null;
   hours: Pick<StationHour, 'time' | 'tempF' | 'windMph' | 'gustMph' | 'windFromDeg' | 'rainIn'>[];
@@ -156,6 +175,7 @@ export function campWeatherToSend(info: StationInfo | null | undefined, reading:
   return {
     stationId: info.stationId,
     name: info.name,
+    near: typeof info.lat === 'number' && typeof info.lng === 'number' ? { lat: Math.round(info.lat * 100) / 100, lng: Math.round(info.lng * 100) / 100 } : null,
     now: reading,
     pressure: stationPressure(reading, hours),
     hours: hours

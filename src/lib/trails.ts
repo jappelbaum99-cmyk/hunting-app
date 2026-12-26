@@ -153,3 +153,13 @@ export function unpackPoints(coords: number[]): Position[] {
   for (let i = 0; i + 1 < coords.length; i += 2) points.push([coords[i], coords[i + 1]]);
   return points;
 }
+
+// Where a point is from another in words, to go before the place's name:
+// "about 3 miles NE of", or "within a mile of".
+export function placeFrom(from: Position, to: Position): string {
+  const miles = metersBetween(from, to) / 1609.344;
+  if (miles < 1) return 'within a mile of';
+  const east = (to[0] - from[0]) * Math.cos((from[1] * Math.PI) / 180);
+  const deg = ((Math.atan2(east, to[1] - from[1]) * 180) / Math.PI + 360) % 360;
+  return `about ${Math.round(miles)} mile${Math.round(miles) === 1 ? '' : 's'} ${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8]} of`;
+}

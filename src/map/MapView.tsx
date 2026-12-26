@@ -115,6 +115,9 @@ interface MapViewProps {
   sightings: SightingView[];
   // New spots hunted from that aren't stands; clicking opens the latest hunt there.
   huntSpots: HuntSpotView[];
+  // The family's weather station, with its newest reading in words for the popout.
+  station: { at: [number, number]; name: string; temp: string; rain: string; age: string } | null;
+  onStationClick(): void;
   // Shown as an arrow on the compass when known.
   windFromDeg: number | null;
   // Where thermals carry scent from stands with a cone: stand outward, [lng, lat].
@@ -869,6 +872,7 @@ export function MapView(props: MapViewProps) {
   // Hides names that would overlap; set up with the map.
   const declutter = useRef<() => void>(() => undefined);
   const spotElements = useRef(new Map<string, maplibregl.Marker>());
+  const stationElement = useRef(new Map<string, maplibregl.Marker>());
   const editHandles = useRef(new Map<string, maplibregl.Marker>());
   const alignElements = useRef(new Map<string, maplibregl.Marker>());
   // Overlay id -> image URL currently loaded into its maplibre source.
@@ -1351,6 +1355,41 @@ export function MapView(props: MapViewProps) {
       },
     );
   }, [props.huntSpots, selectedId, readyTick]);
+
+  // The weather station. Pointing at it pops out what it reads; CSS shows and hides that.
+  const stationKey = props.station ? JSON.stringify(props.station) : null;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const station = latest.current.station;
+    syncHtmlMarkers(
+      map,
+      stationElement.current,
+      new Map(station ? [['station', station]] : []),
+      (item, existing) => {
+        const el = existing ?? document.createElement('div');
+        el.classList.add('station-pin');
+        el.setAttribute('role', 'button');
+        el.setAttribute('aria-label', `${item.name} weather station: ${item.temp}, ${item.rain}`);
+        el.tabIndex = 0;
+        if (!existing) el.innerHTML = `<span class="station-pin-dot">${iconSvg('weather', 15)}</span><span class="station-pop"><strong></strong><span class="station-pop-temp"></span><span></span><span class="station-pop-age"></span></span>`;
+        const words = el.querySelectorAll('.station-pop > *');
+        [item.name, item.temp, item.rain, item.age].forEach((text, i) => (words[i].textContent = text));
+        return el;
+      },
+      { anchor: 'center' },
+      (marker) => {
+        const el = marker.getElement();
+        const open = (event: Event) => {
+          if (latest.current.interaction !== 'browse') return;
+          event.stopPropagation();
+          latest.current.onStationClick();
+        };
+        el.addEventListener('click', open);
+        el.addEventListener('keydown', (event) => event.key === 'Enter' && open(event));
+      },
+    );
+  }, [stationKey, readyTick]);
 
   // Map images, drawn above the base maps and under property lines.
   useEffect(() => {

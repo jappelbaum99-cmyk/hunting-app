@@ -545,7 +545,7 @@ function WeatherNow({ forecast, offline }: { forecast: Forecast | null; offline:
       </div>
       <p className="muted weather-age">
         {offline ? 'No signal · ' : ''}
-        Forecast from {ageMin < 2 ? 'just now' : ageMin < 120 ? `${ageMin} min ago` : new Date(forecast.fetchedAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
+        Public weather from Open-Meteo, {ageMin < 2 ? 'just now' : ageMin < 120 ? `${ageMin} min ago` : new Date(forecast.fetchedAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
       </p>
     </section>
   );

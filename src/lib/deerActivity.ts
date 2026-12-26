@@ -263,6 +263,8 @@ function pressurePart(reports: HuntReport[], start: number): ScorePart {
 
 export interface ActivityInput {
   forecast: Forecast;
+  // The same forecast corrected by the family's weather station, when there's one close by.
+  local?: Forecast | null;
   sits: Sit[];
   cameras: CameraSummary;
   reports: HuntReport[];
@@ -287,9 +289,10 @@ export function scoreWindow(input: ActivityInput, sit: Sit): WindowScore {
   };
   if (input.useLocal) add('camera', cameraPart(cameras, window, windowName, now));
   add('season', seasonPart(sit.peak, rutPeak));
-  add('temperature', temperaturePart(forecast, sit, rutPeak));
+  const temperature = temperaturePart(input.local ?? forecast, sit, rutPeak);
+  add('temperature', input.local && 'why' in temperature ? { ...temperature, why: `${temperature.why} Uses your weather station.` } : temperature);
   add('timeOfDay', timeOfDayPart(input.useLocal ? cameras : { ...cameras, events: [] }, window, windowName, morning));
-  add('rain', rainPart(hours));
+  add('rain', rainPart(input.local ? hoursBetween(input.local, sit.start, sit.end) : hours));
   if (input.useLocal) add('pressure', pressurePart(reports, sit.start));
   const totalWeight = parts.reduce((t, p) => t + p.weight, 0);
   const score = Math.round(parts.reduce((t, p) => t + p.score * p.weight, 0) / totalWeight);

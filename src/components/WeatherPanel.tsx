@@ -2,7 +2,9 @@
 import { useState } from 'react';
 
 import { askConfirm } from '@/components/ConfirmDialog';
+import { StationCompare } from '@/components/StationCompare';
 import { StationHistory, StationNowCard } from '@/components/StationViews';
+import type { ModelWeather } from '@/data/useModelWeather';
 import type { Station } from '@/data/useStation';
 import { agoText, STATION_STALE_MS } from '@/lib/station';
 import { fetchFeedNow, weatherAddress } from '@/lib/stationFeed';
@@ -14,7 +16,7 @@ export interface PhoneWeather {
   address: string | null;
 }
 
-export function WeatherPanel({ station, now, phones, onClose }: { station: Station; now: number; phones: PhoneWeather; onClose(): void }) {
+export function WeatherPanel({ station, now, phones, model, onClose }: { station: Station; now: number; model: ModelWeather; phones: PhoneWeather; onClose(): void }) {
   return (
     <div className="forecast station-view">
       <div className="forecast-header">
@@ -23,7 +25,7 @@ export function WeatherPanel({ station, now, phones, onClose }: { station: Stati
         </button>
         <h2>Weather</h2>
       </div>
-      {station.info === undefined ? <p className="empty">Looking for your station…</p> : station.info === null ? <Connect station={station} /> : <Readings station={station} now={now} />}
+      {station.info === undefined ? <p className="empty">Looking for your station…</p> : station.info === null ? <Connect station={station} /> : <Readings station={station} now={now} model={model} />}
       {(phones.save || phones.address) && <PhonesBlock key={phones.address} phones={phones} />}
     </div>
   );
@@ -143,7 +145,7 @@ function Connect({ station }: { station: Station }) {
   );
 }
 
-function Readings({ station, now }: { station: Station; now: number }) {
+function Readings({ station, now, model }: { station: Station; now: number; model: ModelWeather }) {
   const [days, setDays] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const reading = station.now;
@@ -179,6 +181,7 @@ function Readings({ station, now }: { station: Station; now: number }) {
         days={days}
         onDays={setDays}
         loading={station.syncing}
+        compare={reading && typeof info.lat === 'number' && <StationCompare name={info.name} reading={reading} hours={station.hours} model={model} now={now} days={days} />}
         status={station.syncing && <p className="hint">Saving the station&apos;s history to this PC… The first time takes a minute.</p>}
         note={<p className="hint">Gusts in mph, rain in inches. Hourly readings are kept in the weather folder beside your hub data.</p>}
       />

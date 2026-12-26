@@ -11,6 +11,7 @@ import { hourAt, hoursBetween, weatherAt, type Forecast, type ForecastHour, form
 import type { Property } from '@/types/models';
 import type { BestSit } from '@/app/standPicks';
 import type { SitSummary } from '@/lib/sitRating';
+import { agoText, stationPressureText, type StationNow, type StationPressure } from '@/lib/station';
 
 export type ForecastState =
   | { status: 'loading' }
@@ -18,7 +19,11 @@ export type ForecastState =
   | { status: 'ready'; forecast: Forecast };
 
 interface ForecastPanelProps {
+  // The family's weather station, when it's close by and reading.
+  measured: { name: string; reading: StationNow; pressure: StationPressure | null } | null;
   state: ForecastState;
+  // Where the forecast is for, in words.
+  place: string;
   properties: Property[];
   // null = all stands.
   propertyId: string | null;
@@ -158,6 +163,8 @@ function ReadyForecast(props: ForecastPanelProps & { forecast: Forecast }) {
         <ActivityCard score={props.activity[sit.id]} sit={sit} evidence={props.evidence} rutPeak={props.rutPeak} onRutPeakChange={props.onRutPeakChange} />
       )}
 
+      {props.measured && (sit ? sit.start - HOUR <= now && now <= sit.end : Math.abs(selectedTime - now) < HOUR) && <MeasuredNow {...props.measured} forecast={forecast} now={now} />}
+
       {sit ? (
         <SitWeather forecast={forecast} sit={sit} selectedTime={selectedTime} onTimeChange={props.onTimeChange} />
       ) : (
@@ -209,7 +216,7 @@ function ReadyForecast(props: ForecastPanelProps & { forecast: Forecast }) {
       </section>
 
       <p className="hint forecast-source">
-        Forecast from Open-Meteo, updated {updatedMinutes < 1 ? 'just now' : `${updatedMinutes} min ago`}.{' '}
+        Public weather for {props.place}, from Open-Meteo, updated {updatedMinutes < 1 ? 'just now' : `${updatedMinutes} min ago`}.{' '}
         <button className="link" onClick={props.onRefresh}>
           Refresh
         </button>
@@ -427,6 +434,33 @@ function SitWeather({
         {Math.round(at.tempF)}°F
         <span className="muted"> · drag here or on any chart to move the time</span>
       </p>
+    </div>
+  );
+}
+
+// What the family's own station reads, ahead of the forecast for the same time.
+function MeasuredNow({ name, reading: r, pressure, forecast, now }: { name: string; reading: StationNow; pressure: StationPressure | null; forecast: Forecast; now: number }) {
+  const expected = weatherAt(forecast, now);
+  return (
+    <div className="weather-card measured-now">
+      <div className="sit-title">
+        <span>Measured now</span>
+        <span className="muted">
+          {name}, {agoText(r.time, now)}
+        </span>
+      </div>
+      <div className="weather-grid">
+        {r.tempF !== null && <span>{Math.round(r.tempF)}°F</span>}
+        {r.humidity !== null && <span>{r.humidity}% humidity</span>}
+        {r.rainTodayIn !== null && <span>{r.rainTodayIn.toFixed(2)} in rain today</span>}
+        {pressure && <span>{stationPressureText(pressure)}</span>}
+      </div>
+      {r.windMph !== null && (
+        <p className="hint">
+          Wind at your station: {r.windMph < 0.5 ? 'calm' : `${r.windFromDeg === null ? '' : `${compassPointOf(r.windFromDeg)} `}${Math.round(r.windMph)} mph`}
+          {r.gustMph !== null && r.gustMph >= 1 ? `, gusts ${Math.round(r.gustMph)}` : ''}. Public weather: {compassPointOf(expected.windFromDeg)} {Math.round(expected.windMph)} mph. Stand picks use the public weather's wind.
+        </p>
+      )}
     </div>
   );
 }
@@ -809,7 +843,7 @@ function ActivityCard({
           </button>
         )}
       </div>
-      <p className="hint activity-note">An estimate of how active deer are likely to be, not the chance of seeing one. It uses the internet weather forecast and the rut date only, not your cameras or hunt logs. Stand numbers below are Hunting Opportunity: activity plus wind, scent and conditions at that stand.</p>
+      <p className="hint activity-note">An estimate of how active deer are likely to be, not the chance of seeing one. It uses the public weather, your weather station if it’s close by, and the rut date, not your cameras or hunt logs. Stand numbers below are Hunting Opportunity: activity plus wind, scent and conditions at that stand.</p>
     </div>
   );
 }

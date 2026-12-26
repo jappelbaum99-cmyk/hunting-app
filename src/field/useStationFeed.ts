@@ -39,6 +39,8 @@ export interface StationFeed {
   hours: StationHour[];
   // Worked out by the hub, when the readings came from one.
   trend: StationPressure | null;
+  // About where it is, from the hub, for Open-Meteo beside it.
+  near: { lat: number; lng: number } | null;
   // Straight from the station's web address, so older days can be asked for.
   direct: boolean;
 }
@@ -121,13 +123,13 @@ export function useStationFeed(camp: { address: string | null; weather: CampWeat
   const direct = address && saved?.address === address ? saved.latest : null;
   const sent = camp.weather;
   let feed: StationFeed | null = null;
-  if (direct && !(sent && sent.now.time > direct.now.time)) feed = { name: direct.name, reading: direct.now, hours: saved?.history?.hours ?? [], trend: null, direct: true };
+  if (direct && !(sent && sent.now.time > direct.now.time)) feed = { name: direct.name, reading: direct.now, hours: saved?.history?.hours ?? [], trend: null, near: sent && sent.stationId === direct.stationId ? (sent.near ?? null) : null, direct: true };
   else if (sent) {
     // The hub sends only the last day, without each hour's low and high.
     const hours = sent.hours.map((h) => ({ ...h, lowF: h.tempF, highF: h.tempF, humidity: null, pressureHpa: null, sunWm2: null, strikes: 0 }));
     const own = direct && direct.stationId === sent.stationId ? (saved?.history?.hours ?? []) : [];
     const times = new Set(own.map((h) => h.time));
-    feed = { name: sent.name, reading: sent.now, hours: [...own, ...hours.filter((h) => !times.has(h.time))].sort((a, b) => a.time - b.time), trend: sent.pressure, direct: !!address };
+    feed = { name: sent.name, reading: sent.now, hours: [...own, ...hours.filter((h) => !times.has(h.time))].sort((a, b) => a.time - b.time), trend: sent.pressure, near: sent.near ?? null, direct: !!address };
   }
   return { feed, loading, error, refresh: useCallback(() => setTick((n) => n + 1), []) };
 }

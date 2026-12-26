@@ -108,12 +108,18 @@ export function ReportPanel(props: ReportPanelProps) {
           {w ? (
             <div className="report-weather">
               <span>
-                {compassPointOf(w.windFromDeg)} wind {w.windMph} mph (gusts {w.gustMph})
+                {compassPointOf(w.windFromDeg)} wind {w.windMph} mph (gusts {w.gustMph}){w.station && <span className="muted"> · public weather</span>}
               </span>
               <span className="muted">
                 {w.tempF}°F · {w.precipChance}% rain
                 {w.pressureInHg ? ` · ${w.pressureInHg.toFixed(2)} inHg${w.pressureTrend ? `, ${w.pressureTrend}` : ''}` : ''}
               </span>
+              {w.station && (
+                <span className="muted">
+                  {w.station.name} measured{w.station.lowF !== null && w.station.highF !== null ? ` ${w.station.lowF} to ${w.station.highF}°F` : ''}
+                  {w.station.windMph !== null && `, ${w.station.windFromDeg !== null && w.station.windMph > 0 ? `${compassPointOf(w.station.windFromDeg)} ` : ''}${w.station.windMph} mph${w.station.gustMph !== null ? ` (gusts ${w.station.gustMph})` : ''}`}, {w.station.rainIn.toFixed(2)} in rain
+                </span>
+              )}
             </div>
           ) : (
             <p className="hint">Not filled in yet.</p>

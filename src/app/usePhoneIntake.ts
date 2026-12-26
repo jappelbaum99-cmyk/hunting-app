@@ -6,8 +6,10 @@ import { placeNotes } from '@/lib/actionBoard';
 import { pinTypeInfo } from '@/lib/featureTypes';
 import { pointsToPolygon, propertyContaining } from '@/lib/geo';
 import { lineBounds, metersBetween, unpackPoints } from '@/lib/trails';
-import { huntPosition, reportWeather } from '@/lib/reports';
+import { huntPosition, reportWeather, withMeasured } from '@/lib/reports';
 import { areaTypeInfo } from '@/lib/styles';
+import type { StationInfo } from '@/lib/station';
+import { measuredDuring, nearStation } from '@/lib/stationCompare';
 import { weatherFor } from '@/lib/weather';
 import { type MapViewHandle } from '@/map/MapView';
 import type { ActionItem, FieldNote, FieldPin, FieldTrack, HuntReport, MapArea, MapTrail, MapMarker, Selection } from '@/types/models';
@@ -17,6 +19,8 @@ import { forecastLocation } from '@/app/standPicks';
 
 export interface UsePhoneIntakeInput {
   hub: ReturnType<typeof useHubData>;
+  // The family's weather station, if this hub reads one.
+  station: StationInfo | null | undefined;
   setWeatherStatus: Dispatch<SetStateAction<Record<string, string>>>;
   setNotice: Dispatch<SetStateAction<string | null>>;
   mapRef: RefObject<MapViewHandle | null>;
@@ -29,6 +33,19 @@ export interface UsePhoneIntakeInput {
 
 // What comes in from the phones, by file or from camp: hunts (with their weather
 // looked up), pins, walks, notes and soil samples.
+// What the station measured through a hunt, or null: none connected, too far
+// away, or no readings from then. The hunt keeps its internet weather either way.
+async function stationDuring(station: StationInfo | null | undefined, lng: number, lat: number, start: number, end: number) {
+  if (!window.hub || !station || !nearStation(station, lng, lat)) return null;
+  try {
+    // A hunt just finished may be newer than the last save.
+    if (Date.now() - end < 2 * 3600_000) await window.hub.tempestSync().catch(() => undefined);
+    return measuredDuring(await window.hub.tempestHistory(start - 5 * 3600_000, end), start, end);
+  } catch {
+    return null;
+  }
+}
+
 export function usePhoneIntake(input: UsePhoneIntakeInput) {
   const { hub, setWeatherStatus, setNotice, mapRef, setSelection, zoomTo } = input;
   // Where a report's weather is looked up: its stand or new spot, else the first property.
@@ -38,9 +55,11 @@ export function usePhoneIntake(input: UsePhoneIntakeInput) {
     setWeatherStatus((s) => ({ ...s, [report.id]: 'loading' }));
     try {
       const [lng, lat] = reportLocation(report);
-      const { hour, pressure } = await weatherFor(lat, lng, Date.parse(report.start));
+      const start = Date.parse(report.start);
+      const [{ hour, pressure }, measured] = await Promise.all([weatherFor(lat, lng, start), stationDuring(input.station, lng, lat, start, report.end ? Date.parse(report.end) : start)]);
+      const found = reportWeather(hour, pressure);
       // Merge into the latest copy, so edits made while waiting aren't lost.
-      hub.patchReport(report.id, { weather: reportWeather(hour, pressure) });
+      hub.patchReport(report.id, { weather: measured ? withMeasured(found, input.station!.name, measured) : found });
       setWeatherStatus((s) => ({ ...s, [report.id]: 'idle' }));
     } catch (error) {
       setWeatherStatus((s) => ({

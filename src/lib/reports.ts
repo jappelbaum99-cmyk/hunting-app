@@ -1,7 +1,8 @@
 // Shared helpers for hunt reports (the hub and the phone page both use these).
 import type { IconName } from '@/lib/icons';
 import { COMPASS_POINTS, type DeerBehavior, type DeerKind, type HuntReport, type ReportWeather, type Sighting } from '@/types/models';
-import type { ForecastHour, Pressure } from '@/lib/weather';
+import type { HuntMeasured } from '@/lib/stationCompare';
+import { inHg, type ForecastHour, type Pressure } from '@/lib/weather';
 
 interface KindInfo {
   label: string;
@@ -67,6 +68,19 @@ export function reportWeather(hour: ForecastHour, pressure?: Pressure): ReportWe
     windMph: Math.round(hour.windMph),
     gustMph: Math.round(hour.gustMph),
     precipChance: Math.round(hour.precipChance),
+  };
+}
+
+// The same with what the family's station measured through the hunt.
+export function withMeasured(weather: ReportWeather, name: string, m: HuntMeasured): ReportWeather {
+  const round = (n: number | null) => (n === null ? null : Math.round(n));
+  const change = m.pressureHpa !== null && m.pressureBeforeHpa !== null ? m.pressureHpa - m.pressureBeforeHpa : null;
+  return {
+    ...weather,
+    ...(m.tempF === null ? {} : { tempF: Math.round(m.tempF) }),
+    // Only with its own trend, so a reading isn't paired with the internet's.
+    ...(change === null ? {} : { pressureInHg: Math.round(inHg(m.pressureHpa!) * 100) / 100, pressureTrend: change > 0.7 ? ('rising' as const) : change < -0.7 ? ('falling' as const) : ('steady' as const) }),
+    station: { name, lowF: round(m.lowF), highF: round(m.highF), windFromDeg: round(m.windFromDeg), windMph: round(m.windMph), gustMph: round(m.gustMph), rainIn: Math.round(m.rainIn * 100) / 100 },
   };
 }
 

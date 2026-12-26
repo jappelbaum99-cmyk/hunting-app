@@ -34,6 +34,8 @@ function usableStations(list) {
       stationId: s.station_id,
       deviceId: device.device_id,
       name: s.name || s.public_name || 'Tempest',
+      lat: isNumber(s.latitude) ? s.latitude : null,
+      lng: isNumber(s.longitude) ? s.longitude : null,
       elevationM: (s.station_meta?.elevation ?? 0) + (device.device_meta?.agl ?? 0),
     });
   }
@@ -82,7 +84,7 @@ function createTempest({ settingsFile, weatherDir, encrypt, decrypt, fetch, now 
   }
 
   // What the window may know: never the token.
-  const view = (s) => (s ? { stationId: s.stationId, name: s.name, stations: s.stations.map((x) => ({ stationId: x.stationId, name: x.name })) } : null);
+  const view = (s) => (s ? { stationId: s.stationId, name: s.name, lat: s.lat ?? null, lng: s.lng ?? null, stations: s.stations.map((x) => ({ stationId: x.stationId, name: x.name })) } : null);
 
   async function connect(rawToken) {
     const token = String(rawToken ?? '').trim();
@@ -92,6 +94,22 @@ function createTempest({ settingsFile, weatherDir, encrypt, decrypt, fetch, now 
     const saved = { token: encrypt(token), stations, ...stations[0] };
     await writeJson(settingsFile(), saved);
     return view(saved);
+  }
+
+  // Stations connected before the hub kept where they are get it filled in once.
+  async function status() {
+    const s = await settings();
+    if (!s || s.lat !== undefined) return view(s);
+    try {
+      const stations = usableStations((await get(decrypt(s.token), '/stations')).stations);
+      const station = stations.find((x) => x.stationId === s.stationId);
+      if (!station) return view(s);
+      const next = { ...s, stations, ...station };
+      await writeJson(settingsFile(), next);
+      return view(next);
+    } catch {
+      return view(s);
+    }
   }
 
   async function pick(stationId) {
@@ -170,7 +188,7 @@ function createTempest({ settingsFile, weatherDir, encrypt, decrypt, fetch, now 
     return syncing;
   }
 
-  return { status: async () => view(await settings()), connect, pick, disconnect, latest, history, sync };
+  return { status, connect, pick, disconnect, latest, history, sync };
 }
 
 module.exports = { createTempest };

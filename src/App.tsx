@@ -35,8 +35,10 @@ import { usePartnerSync } from '@/data/usePartnerSync';
 import { useAutoOffline } from '@/map/useAutoOffline';
 import { isDesktop } from '@/data/storage';
 import { useForecast } from '@/data/useForecast';
-import { stationTeaser } from '@/lib/station';
+import { STATION_STALE_MS, stationPin, stationPressure, stationTeaser } from '@/lib/station';
+import { localForecast, nearStation } from '@/lib/stationCompare';
 import { publishWeatherAddress } from '@/lib/camp';
+import { useModelWeather } from '@/data/useModelWeather';
 import { useStation } from '@/data/useStation';
 import { camerasFor, daylightBucks, FORECAST_USES_LOCAL_DATA, summarizeCameras } from '@/lib/deerActivity';
 import { useImageUrls } from '@/data/useImageUrls';
@@ -222,6 +224,14 @@ export function App() {
     forecastOpen,
   );
   // Trail camera deer visits for the activity score, recounted when photos, pins or the property change.
+  // The public weather at the station, to hold its readings against.
+  const model = useModelWeather(station.info, weatherOpen || forecastOpen);
+  const [forecastLng, forecastLat] = forecastLocation(forecastProperty, hub.properties, hub.markers);
+  const stationNearby = nearStation(station.info, forecastLng, forecastLat);
+  const localWeather = useMemo(
+    () => (stationNearby && forecastState.status === 'ready' && model.forecast ? localForecast(forecastState.forecast, station.hours, model.forecast, Date.now()) : null),
+    [stationNearby, forecastState, model.forecast, station.hours],
+  );
   const cameraSummary = useMemo(
     () => summarizeCameras(hub.photos, camerasFor(hub.markers, forecastPropertyId), Date.now()),
     [hub.photos, hub.markers, forecastPropertyId],
@@ -588,7 +598,7 @@ export function App() {
   // Lining up a map image.
   const { alignDraft, setAlignDraft, startAlignNew, savingAlign, saveAlign, endAlign, startRealign } = useImageAlign({ setSelection, setMode, setNotice, imageUrls, mapRef, hub });
   // Hunts, pins, walks, notes and soil samples from the phones.
-  const { bringInFromPhones, fillWeather, reportLocation, handleFieldTrack, handleFieldPin, importPhone } = usePhoneIntake({ hub, setWeatherStatus, setNotice, mapRef, setSelection, zoomTo, changeCard: (card) => changeCard(card) });
+  const { bringInFromPhones, fillWeather, reportLocation, handleFieldTrack, handleFieldPin, importPhone } = usePhoneIntake({ hub, station: station.info, setWeatherStatus, setNotice, mapRef, setSelection, zoomTo, changeCard: (card) => changeCard(card) });
   // Map files in and out.
   const { exportMap, importMap, sendStandsToPhone, handleImport } = useMapFiles({ hub, setNotice, mapRef, isStandMarker, setSelection });
   // Stand ratings through the picked sit, kept until the sit or the data changes
@@ -639,7 +649,7 @@ export function App() {
   // Stand picks for the chosen sit (or now), from each stand's good winds.
   const now = Date.now();
   const { forecast, ratingHour, thermal, forecastSits, ratedStands, standRatings, coneStands, activity, opportunities, forecastTeaser, bestSits } = standPicks({
-    hub, forecastState, forecastProperty, forecastPropertyId, forecastTime, forecastSitId, forecastOpen, sitTimes, elevationTick, sitRatingCache, selection, coneGroups, cameraSummary, now,
+    hub, forecastState, forecastProperty, forecastPropertyId, forecastTime, forecastSitId, forecastOpen, sitTimes, elevationTick, sitRatingCache, selection, coneGroups, cameraSummary, now, localForecast: localWeather,
   });
 
   const { cameraTeaser, summaryTeaser, schedulePlaces, comingUp, huntTeaser, boardTeaser, campNudge } = sidebarTeasers(hub, camp);
@@ -712,6 +722,8 @@ export function App() {
         setStandTest({ step: 'spot', spot: null, route: [], standId: null });
       }}
       state={forecastState}
+      place={(forecastProperty ?? hub.properties[0]) ? `the middle of ${(forecastProperty ?? hub.properties[0]).name}` : hub.markers.length ? 'the middle of your pins' : 'the middle of the map'}
+      measured={stationNearby && station.info && station.now && now - station.now.time < STATION_STALE_MS ? { name: station.info.name, reading: station.now, pressure: stationPressure(station.now, station.hours) } : null}
       properties={hub.properties}
       propertyId={forecastPropertyId}
       sits={forecastSits}
@@ -996,7 +1008,7 @@ export function App() {
               onClose={() => setLandOpen(false)}
             />
           ) : weatherOpen ? (
-            <WeatherPanel station={station} now={now} phones={{ address: camp.info?.weatherUrl ?? null, save: camp.manager && hub.settings.camp ? (address) => publishWeatherAddress(hub.settings.camp!, address) : null }} onClose={() => setWeatherOpen(false)} />
+            <WeatherPanel station={station} now={now} model={model} phones={{ address: camp.info?.weatherUrl ?? null, save: camp.manager && hub.settings.camp ? (address) => publishWeatherAddress(hub.settings.camp!, address) : null }} onClose={() => setWeatherOpen(false)} />
           ) : (
             forecastView
           )
@@ -1103,6 +1115,8 @@ export function App() {
           standTest={testing ? { spot: testing.spot, route: testing.step === 'route' ? [] : testing.route } : null}
           sightings={sightingViews}
           huntSpots={huntSpotViews}
+          station={stationPin(station.info, station.now, now)}
+          onStationClick={() => openSideView('weather')}
           windFromDeg={testing && testMoment ? testMoment.hour.windFromDeg : (ratingHour?.windFromDeg ?? null)}
           selection={selection}
           interaction={testing?.step === 'spot' ? 'place' : testing?.step === 'route' ? 'draw' : mode.kind === 'placeSighting' ? 'place' : mode.kind === 'trailPick' ? 'draw' : mode.kind}

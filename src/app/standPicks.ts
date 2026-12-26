@@ -5,7 +5,7 @@ import { DEFAULT_RUT_PEAK, FORECAST_USES_LOCAL_DATA, scoreWindow, standOpportuni
 import { compassPointOf, rateStands, sitsFor, sortRated, type Sit, type StandRating } from '@/lib/standRating';
 import { rateThroughSit, type SitSummary } from '@/lib/sitRating';
 import { areaTypeInfo } from '@/lib/styles';
-import { hourAt, weatherAt } from '@/lib/weather';
+import { hourAt, weatherAt, type Forecast } from '@/lib/weather';
 import { thermalAt, withThermals } from '@/lib/thermals';
 import { elevationAt } from '@/map/elevation';
 import type { MapMarker, Property, Selection } from '@/types/models';
@@ -43,12 +43,14 @@ export interface StandPicksInput {
   coneGroups: StandRating[];
   cameraSummary: ReturnType<typeof summarizeCameras>;
   now: number;
+  // The forecast corrected by the weather station, for the activity score.
+  localForecast: Forecast | null;
 }
 
 // The Hunt Forecast's stand picks: each stand rated through the picked sit
 // (with thermals), scent cones to draw, deer activity and the sidebar one-liner.
 export function standPicks(input: StandPicksInput) {
-  const { hub, forecastState, forecastProperty, forecastPropertyId, forecastTime, forecastSitId, forecastOpen, sitTimes, elevationTick, sitRatingCache, selection, coneGroups, cameraSummary, now } = input;
+  const { hub, forecastState, forecastProperty, forecastPropertyId, forecastTime, forecastSitId, forecastOpen, sitTimes, elevationTick, sitRatingCache, selection, coneGroups, cameraSummary, now, localForecast } = input;
   // Stand picks for the chosen sit (or now), from each stand's good winds.
   const forecast = forecastState.status === 'ready' ? forecastState.forecast : null;
   const isStand = (m: MapMarker) => isHuntingSpot(m.type, hub.settings.customPinTypes);
@@ -103,7 +105,7 @@ export function standPicks(input: StandPicksInput) {
   const activity: Record<string, WindowScore> = {};
   if (forecast && forecastOpen) {
     const reports = hub.reports.filter((r) => !forecastPropertyId || r.propertyId === forecastPropertyId);
-    const input = { forecast, sits: forecastSits, cameras: cameraSummary, reports, rutPeak: hub.settings.rutPeak ?? DEFAULT_RUT_PEAK, now, useLocal: FORECAST_USES_LOCAL_DATA };
+    const input = { forecast, local: localForecast, sits: forecastSits, cameras: cameraSummary, reports, rutPeak: hub.settings.rutPeak ?? DEFAULT_RUT_PEAK, now, useLocal: FORECAST_USES_LOCAL_DATA };
     for (const sit of forecastSits) if (sit.id !== 'now') activity[sit.id] = scoreWindow(input, sit);
   }
   const opportunities: Record<string, Opportunity> = {};

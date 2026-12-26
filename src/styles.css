@@ -8395,3 +8395,76 @@ button.getting-started-text small {
   margin-top: 4px;
   font-size: 12px;
 }
+
+/* The weather station on the map, with its reading in a popout when pointed at. */
+.station-pin {
+  cursor: pointer;
+}
+
+.station-pin:hover,
+.station-pin:focus-visible {
+  z-index: 3;
+}
+
+.station-pin-dot {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #1f7fa8;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.station-pop {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel, #2a1c12);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-50%);
+  transition: opacity 120ms ease;
+  pointer-events: none;
+}
+
+.station-pop::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  border: 7px solid transparent;
+  border-top-color: var(--panel, #2a1c12);
+  transform: translateX(-50%);
+}
+
+.station-pin:hover .station-pop,
+.station-pin:focus-visible .station-pop {
+  opacity: 1;
+  visibility: visible;
+}
+
+.station-pop-temp {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.station-pop-age {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.measured-now .hint {
+  margin: 10px 0 0;
+}

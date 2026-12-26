@@ -577,6 +577,18 @@ export interface ReportWeather {
   // Barometric pressure and its 3-hour trend (missing on older reports).
   pressureInHg?: number;
   pressureTrend?: 'rising' | 'falling' | 'steady';
+  // What the family's own weather station measured through the hunt. With it,
+  // the temperature and pressure above are measured too; the wind above is
+  // still the internet's, so hunts with and without a station compare.
+  station?: {
+    name: string;
+    lowF: number | null;
+    highF: number | null;
+    windFromDeg: number | null;
+    windMph: number | null;
+    gustMph: number | null;
+    rainIn: number;
+  };
 }
 
 // One sit: where, when, the weather, and what was seen.

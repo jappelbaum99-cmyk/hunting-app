@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -53,7 +53,7 @@ describe('Tempest connection', () => {
         const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
         if (url.searchParams.get('token') !== 'secret-1') return json({}, 401);
         if (url.pathname.endsWith('/stations'))
-          return json({ stations: [{ station_id: 7, name: 'Farm', station_meta: { elevation: 0 }, devices: [{ device_id: 1, device_type: 'HB', serial_number: 'HB-1' }, { device_id: 2, device_type: 'ST', serial_number: 'ST-1' }] }] });
+          return json({ stations: [{ station_id: 7, name: 'Farm', latitude: 38.5, longitude: -92.5, station_meta: { elevation: 0 }, devices: [{ device_id: 1, device_type: 'HB', serial_number: 'HB-1' }, { device_id: 2, device_type: 'ST', serial_number: 'ST-1' }] }] });
         const [from, to] = [Number(url.searchParams.get('time_start')), Number(url.searchParams.get('time_end'))];
         const obs = [];
         for (let t = Math.ceil(from / 1800) * 1800; t <= to; t += 1800) obs.push(row(t));
@@ -73,7 +73,7 @@ describe('Tempest connection', () => {
     await expect(t.connect('wrong')).rejects.toThrow("didn't accept");
     expect(await t.status()).toBeNull();
     const info = await t.connect(' secret-1 ');
-    expect(info).toEqual({ stationId: 7, name: 'Farm', stations: [{ stationId: 7, name: 'Farm' }] });
+    expect(info).toEqual({ stationId: 7, name: 'Farm', lat: 38.5, lng: -92.5, stations: [{ stationId: 7, name: 'Farm' }] });
     expect(await readFile(join(dir, 'tempest.json'), 'utf8')).not.toContain('secret-1');
     offline = true;
     const error: Error = await t.latest().catch((e: Error) => e);
@@ -102,6 +102,23 @@ describe('Tempest connection', () => {
     await t.disconnect();
     expect(await t.status()).toBeNull();
     expect((await readdir(join(dir, 'weather'))).some((f) => /tempest-7-2026\.json/.test(f))).toBe(true);
+  });
+
+  it('fills in where the station is for a hub connected before that was kept', async () => {
+    const t = make();
+    await t.connect('secret-1');
+    const file = join(dir, 'tempest.json');
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    delete saved.lat;
+    delete saved.lng;
+    await writeFile(file, JSON.stringify(saved));
+    offline = true;
+    expect(await t.status()).toMatchObject({ name: 'Farm', lat: null });
+    offline = false;
+    expect(await t.status()).toMatchObject({ name: 'Farm', lat: 38.5, lng: -92.5 });
+    calls = [];
+    await t.status();
+    expect(calls.length).toBe(0);
   });
 
   it('picks up where it stopped when the internet drops', async () => {
