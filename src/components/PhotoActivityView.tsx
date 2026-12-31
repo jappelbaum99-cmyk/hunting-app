@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { activityOf, buckSummary, MIN_PERIOD_VISITS, RUT_PERIODS, rutTiming, TIME_BANDS, visitsFrom, type Visit } from '@/lib/photoActivity';
 import type { CameraPhoto, PhotoPlace } from '@/types/models';
@@ -29,7 +29,6 @@ export function PhotoActivityView(props: {
     );
   }
 
-  const weekMax = Math.max(1, ...activity.weeks.map((w) => w.visits));
   const hourMax = Math.max(1, ...activity.hours.map((h) => h.visits));
   const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -55,18 +54,10 @@ export function PhotoActivityView(props: {
 
       <section className="activity-card">
         <h3>Deer visits by week</h3>
-        <div className="activity-bars weeks" role="img" aria-label="Deer visits by week">
-          {activity.weeks.map((w) => (
-            <span key={w.start} className="activity-bar-slot" title={`Week of ${day(w.start)}: ${w.visits} deer visit${w.visits === 1 ? '' : 's'}, ${w.buckVisits} with a buck`}>
-              <span className="activity-bar" style={{ height: `${(w.visits / weekMax) * 100}%` }} />
-            </span>
-          ))}
-        </div>
-        <div className="activity-axis">
-          <span>{day(activity.weeks[0].start)}</span>
-          {activity.weeks.length > 2 && <span>{day(activity.weeks[Math.floor(activity.weeks.length / 2)].start)}</span>}
-          <span>{day(activity.weeks[activity.weeks.length - 1].start)}</span>
-        </div>
+        <WeekBars
+          label="Deer visits by week"
+          weeks={activity.weeks.map((w) => ({ start: w.start, count: w.visits, title: `Week of ${day(w.start)}: ${w.visits} deer visit${w.visits === 1 ? '' : 's'}, ${w.buckVisits} with a buck` }))}
+        />
       </section>
 
       <section className="activity-card">
@@ -283,6 +274,34 @@ function Stat({ value, label, title }: { value: number | string; label: string; 
   );
 }
 
+// A bar for each week with its count on top and its date underneath. Many
+// weeks scroll sideways, starting at the newest, so every one keeps its label.
+function WeekBars({ weeks, label, peak }: { weeks: { start: number; count: number; title: string }[]; label: string; peak?: number | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollLeft = box.current.scrollWidth;
+  }, [weeks.length]);
+  const max = Math.max(1, ...weeks.map((w) => w.count));
+  return (
+    <div ref={box} className="week-bars" role="group" aria-label={label} tabIndex={0}>
+      {weeks.map((w, i) => {
+        const d = new Date(w.start);
+        const newYear = i === 0 || new Date(weeks[i - 1].start).getFullYear() !== d.getFullYear();
+        return (
+          <div key={w.start} className="week-slot" title={w.title}>
+            <div className="week-plot">
+              <span className="week-count">{w.count || ''}</span>
+              <span className={`activity-bar${w.start === peak ? ' peak' : ''}`} style={{ height: `${(w.count / max) * 100}px` }} />
+            </div>
+            <span className="week-date">{d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+            <span className="week-year">{newYear ? d.getFullYear() : ''}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 const hourName = (h: number) => (h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`);
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -307,14 +326,17 @@ export function BucksView(props: {
       </div>
     );
   }
-  const weekMax = Math.max(1, ...s.weeks.map((w) => w.visits));
   const hourMax = Math.max(1, ...s.hours);
   const ratio = s.bucksSeen && s.doesSeen ? `1 : ${(s.doesSeen / s.bucksSeen).toFixed(1)}` : '–';
   return (
     <div className="activity bucks-view">
-      <p className="hint">Counted as visits (photos from one camera less than 30 minutes apart are one), from the Photo Locations pick and the filters on the left.</p>
+      <p className="hint">
+        Counted as visits, not photos. The same buck again within an hour is one visit: a named buck at any camera, an unnamed one at the same camera. Name your bucks and they
+        count best. From the Photo Locations pick and the filters on the left.
+      </p>
       <div className="activity-tiles">
         <Tile value={s.buckVisits} label="Buck visits" />
+        <Tile value={s.inLight} label="In shooting light" title="Buck visits with a photo between half an hour before sunrise and half an hour after sunset" />
         <Tile value={s.profiles.length} label="Named bucks" />
         <Tile value={s.daylightShare == null ? '–' : pct(s.daylightShare)} label="Buck visits in daylight" title="Daylight and dawn or dusk, by where the sun was at the camera" />
         <Tile value={ratio} label="Bucks to does seen" title="Bucks and does counted over all visits; cameras see does more, so read it as a trend, not a census" />
@@ -322,17 +344,27 @@ export function BucksView(props: {
 
       <section className="activity-card">
         <h3>Buck visits by week{s.peakWeek ? <span className="muted"> · most in the week of {day(s.peakWeek)}</span> : null}</h3>
-        <div className="activity-bars weeks" role="img" aria-label="Buck visits by week">
-          {s.weeks.map((w) => (
-            <span key={w.start} className="activity-bar-slot" title={`Week of ${day(w.start)}: ${w.visits} buck visit${w.visits === 1 ? '' : 's'}`}>
-              <span className={`activity-bar${w.start === s.peakWeek ? ' peak' : ''}`} style={{ height: `${(w.visits / weekMax) * 100}%` }} />
-            </span>
-          ))}
-        </div>
-        <div className="activity-axis">
-          <span>{day(s.weeks[0].start)}</span>
-          <span>{day(s.weeks[s.weeks.length - 1].start)}</span>
-        </div>
+        <WeekBars
+          label="Buck visits by week"
+          peak={s.peakWeek}
+          weeks={s.weeks.map((w) => ({ start: w.start, count: w.visits, title: `Week of ${day(w.start)}: ${w.visits} buck visit${w.visits === 1 ? '' : 's'}, ${w.inLight} in shooting light` }))}
+        />
+      </section>
+
+      <section className="activity-card">
+        <h3>
+          Bucks in shooting light by week{s.peakLightWeek ? <span className="muted"> · most in the week of {day(s.peakLightWeek)}</span> : null}
+        </h3>
+        {s.inLight > 0 ? (
+          <WeekBars
+            label="Buck visits in shooting light by week"
+            peak={s.peakLightWeek}
+            weeks={s.weeks.map((w) => ({ start: w.start, count: w.inLight, title: `Week of ${day(w.start)}: ${w.inLight} of ${w.visits} buck visit${w.visits === 1 ? '' : 's'} in shooting light` }))}
+          />
+        ) : (
+          <p className="hint">No buck visits in shooting light in these photos.</p>
+        )}
+        <p className="hint">Half an hour before sunrise to half an hour after sunset at the camera, that day.</p>
       </section>
 
       <section className="activity-card">

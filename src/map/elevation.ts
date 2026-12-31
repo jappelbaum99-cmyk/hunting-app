@@ -49,33 +49,55 @@ function loadTile(x: number, y: number): Promise<void> {
   return pending;
 }
 
-// Loads the tiles covering `radiusM` around each point. Resolves when done
-// (some may have failed; elevationAt then answers null there).
-export async function loadElevationAround(points: [number, number][], radiusM: number): Promise<void> {
-  const wanted = new Set<string>();
+// The tiles covering `radiusM` around each point, each one once.
+function tilesAround(points: [number, number][], radiusM: number): [number, number][] {
+  const wanted = new Map<string, [number, number]>();
   for (const [lng, lat] of points) {
     const dLat = radiusM / 110_540;
     const dLng = radiusM / (111_320 * Math.cos((lat * Math.PI) / 180));
     const a = locate(lng - dLng, lat + dLat);
     const b = locate(lng + dLng, lat - dLat);
-    for (let x = a.x; x <= b.x; x++) for (let y = a.y; y <= b.y; y++) wanted.add(`${x}/${y}`);
+    for (let x = a.x; x <= b.x; x++) for (let y = a.y; y <= b.y; y++) wanted.set(`${x}/${y}`, [x, y]);
   }
-  await Promise.all([...wanted].map((key) => {
-    const [x, y] = key.split('/').map(Number);
-    return loadTile(x, y);
-  }));
+  return [...wanted.values()];
+}
+
+// Loads the tiles covering `radiusM` around each point. Resolves when done
+// (some may have failed; elevationAt then answers null there).
+export async function loadElevationAround(points: [number, number][], radiusM: number): Promise<void> {
+  await Promise.all(tilesAround(points, radiusM).map(([x, y]) => loadTile(x, y)));
+}
+
+// The addresses of the tiles covering `radiusM` around each point, for saving them on a phone.
+export function elevationUrls(points: [number, number][], radiusM: number): string[] {
+  return tilesAround(points, radiusM).map(([x, y]) => tileUrl(TERRAIN_TILE_URL, ZOOM, x, y, TILE_M));
+}
+
+// Waits this long before asking a busy server again, longer each time.
+const RETRY_WAITS_MS = [15_000, 30_000, 60_000, 120_000];
+
+// Loads the elevation around each point and keeps trying for tiles the busy
+// server didn't send, until they're all in or the returned function is called.
+// `onUpdate` runs after each try, so what's drawn can catch up.
+export function keepLoadingElevation(points: [number, number][], radiusM: number, onUpdate: () => void): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const attempt = async (n: number) => {
+    await loadElevationAround(points, radiusM);
+    if (stopped) return;
+    onUpdate();
+    if (!elevationReady(points, radiusM)) timer = setTimeout(() => void attempt(n + 1), RETRY_WAITS_MS[Math.min(n, RETRY_WAITS_MS.length - 1)]);
+  };
+  void attempt(0);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }
 
 // Whether every tile around these points is already loaded.
 export function elevationReady(points: [number, number][], radiusM: number): boolean {
-  for (const [lng, lat] of points) {
-    const dLat = radiusM / 110_540;
-    const dLng = radiusM / (111_320 * Math.cos((lat * Math.PI) / 180));
-    const a = locate(lng - dLng, lat + dLat);
-    const b = locate(lng + dLng, lat - dLat);
-    for (let x = a.x; x <= b.x; x++) for (let y = a.y; y <= b.y; y++) if (!grids.has(`${x}/${y}`)) return false;
-  }
-  return true;
+  return tilesAround(points, radiusM).every(([x, y]) => grids.has(`${x}/${y}`));
 }
 
 function pixel(x: number, y: number, px: number, py: number): number | null {

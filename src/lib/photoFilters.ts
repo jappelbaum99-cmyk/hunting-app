@@ -54,6 +54,13 @@ export function dayPartAt(time: number, lat: number, lng: number): DayPart {
   return elevation < -6 ? 'night' : elevation < 10 ? 'twilight' : 'day';
 }
 
+// Shooting light: from half an hour before sunrise to half an hour after
+// sunset, so the sun is up now, or will be or was within half an hour.
+export function inShootingLight(time: number, lat: number, lng: number): boolean {
+  const up = (t: number) => sunPosition(t, lat, lng).elevation > -0.833;
+  return up(time) || up(time + 30 * 60_000) || up(time - 30 * 60_000);
+}
+
 // The start of this hunting season: September 1 (last year's until August).
 function seasonStart(now: number): number {
   const d = new Date(now);

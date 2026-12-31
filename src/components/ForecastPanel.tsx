@@ -952,7 +952,7 @@ function HowItWorks(props: { onClose(): void }) {
               </li>
               <li>
                 The switch is worked out from the sunshine forecast for each hour (Open-Meteo), so a cloudy morning turns over later than a clear one. On flat ground on a clear
-                November day, it turns uphill about 1½ hours after sunrise and back downhill about 1¼ hours before sunset.
+                November day, it turns uphill about 1½ hours after sunrise, stops rising about 1¼ hours before sunset and drains downhill soon after.
               </li>
               <li>
                 Which way a slope faces changes that: an east slope warms and turns uphill earlier in the morning, a west slope stays warm later in the afternoon, and a steep
@@ -994,9 +994,15 @@ function HowItWorks(props: { onClose(): void }) {
             <h3>Thermal paths</h3>
             <ul>
               <li>Starting at each stand, the path follows the lidar ground in small steps: down the steepest slope when falling, up it when rising.</li>
-              <li>The wind bends the path as much as it outweighs the thermals.</li>
+              <li>The wind bends the path as much as it outweighs the thermals. When it stops them altogether, the note says the wind leads and no path is drawn.</li>
               <li>The path ends where scent pools in a low spot, tops out on a ridge, or after about 320 m.</li>
-              <li>If the path runs into a bedding area or sanctuary while thermals are strong enough to matter, the stand is rated Bad for that time.</li>
+              <li>
+                Scent spreads as it drifts, so the widening band counts, not just its middle. If it runs into a bedding area or sanctuary while thermals are strong enough to
+                matter, the stand is rated Bad for that time. If only the band&apos;s thin edge brushes one, a Good stand becomes a Maybe.
+              </li>
+              <li>
+                <strong>Pooling</strong> means scent isn&apos;t going anywhere: on flat ground or in a bottom it settles around the stand.
+              </li>
             </ul>
           </section>
 

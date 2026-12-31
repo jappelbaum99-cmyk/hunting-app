@@ -94,31 +94,80 @@ export function ImportFlow(props: {
     }
   }, [props.newCameraId, props.cameras]);
 
+  // Cards plugged in, looked for every few seconds while picking, so one
+  // put in after opening this shows up.
+  const [cards, setCards] = useState<{ dir: string; name: string }[]>([]);
+  const [reading, setReading] = useState(false);
+  useEffect(() => {
+    if (state.step !== 'pick') return;
+    let stopped = false;
+    const look = () =>
+      window.hub
+        ?.findPhotoCards()
+        .then((found) => !stopped && setCards(found))
+        .catch(() => undefined);
+    void look();
+    const timer = setInterval(() => void look(), 4000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [state.step]);
+
+  // On to step 2 with the photos in a folder (or the ones picked).
+  const open = async (get: () => Promise<{ dir: string; files: ImportFile[] } | null>) => {
+    setError(null);
+    setReading(true);
+    try {
+      const from = await get();
+      if (!from) return;
+      if (from.files.length === 0) return setError(`No photos (JPG) found in ${from.dir} or its subfolders.`);
+      setState({ step: 'camera', source: from.dir, files: from.files, cameraId: null, newName: '', place: null });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReading(false);
+    }
+  };
+
   if (state.step === 'pick') {
     return (
       <div className="import-step">
-        <h3>1. Pick the folder of photos</h3>
-        <p className="hint">Usually the camera's SD card (its DCIM folder), or a folder you copied it to. The photos there are copied, never changed or deleted.</p>
+        <h3>1. Where are the photos?</h3>
+        <p className="hint">The photos are copied into the hub. The ones on the card are never changed or deleted.</p>
+        {cards.length > 0 ? (
+          <div className="import-cards">
+            {cards.map((card) => (
+              <button key={card.dir} className="primary" disabled={reading} onClick={() => void open(async () => ({ dir: card.dir, files: await window.hub!.listPhotos(card.dir) }))}>
+                <Icon name="camera" size={18} /> Use the card in drive {card.name}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="hint">Put the camera&apos;s SD card in and it shows up here on its own. Or pick the photos yourself:</p>
+        )}
         <div className="import-actions">
+          <button disabled={reading} onClick={() => void open(() => window.hub!.pickPhotos())}>
+            Choose photos…
+          </button>
           <button
-            className="primary"
-            onClick={async () => {
-              setError(null);
-              try {
+            disabled={reading}
+            onClick={() =>
+              void open(async () => {
                 const dir = await window.hub!.pickFolder('source');
-                if (!dir) return;
-                const files = await window.hub!.listPhotos(dir);
-                if (files.length === 0) return setError('No photos (JPG) found in that folder or its subfolders.');
-                setState({ step: 'camera', source: dir, files, cameraId: null, newName: '', place: null });
-              } catch (e) {
-                setError(e instanceof Error ? e.message : String(e));
-              }
-            }}
+                return dir ? { dir, files: await window.hub!.listPhotos(dir) } : null;
+              })
+            }
           >
-            Choose folder…
+            Choose a whole folder…
           </button>
           <button onClick={() => setState(null)}>Cancel</button>
         </div>
+        {reading && <p className="hint">Looking for photos…</p>}
+        <p className="hint">
+          With <strong>Choose a whole folder</strong>, Windows doesn&apos;t show the pictures and may say nothing matches. That&apos;s normal: click{' '}
+          <strong>Select Folder</strong> and the hub finds them.
+        </p>
         {error && <p className="error-text">{error}</p>}
       </div>
     );

@@ -36,6 +36,16 @@ export async function saveTile(url: string): Promise<{ cached: boolean; type: st
   return { cached: false, type };
 }
 
+// Keeps these tiles too (the lay of the land around the stands, a few MB), quietly:
+// ones already saved are skipped, and ones that fail are tried again another time.
+export async function saveTilesQuietly(urls: string[], signal: AbortSignal): Promise<void> {
+  if (!tileStoreAvailable) return;
+  for (const url of urls) {
+    if (signal.aborted || !navigator.onLine) return;
+    await saveTile(url).catch(() => undefined);
+  }
+}
+
 export async function clearSavedTiles(): Promise<void> {
   opened = null;
   await caches.delete(CACHE);

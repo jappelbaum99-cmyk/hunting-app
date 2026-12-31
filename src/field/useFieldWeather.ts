@@ -13,9 +13,9 @@ interface Saved {
   forecast: Forecast;
 }
 
-function load(): Saved | null {
+function load(key: string): Saved | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as Saved) : null;
   } catch {
     return null;
@@ -24,8 +24,20 @@ function load(): Saved | null {
 
 // The forecast for a spot (free from Open-Meteo). Needs signal to refresh;
 // the last one is kept so it still shows in the woods.
-export function useFieldWeather(spot: { lat: number; lng: number } | null): { forecast: Forecast | null; offline: boolean } {
-  const [saved, setSaved] = useState<Saved | null>(load);
+// `key` keeps more than one apart (the hunt's own spot and the stand picks').
+export function useFieldWeather(spot: { lat: number; lng: number } | null, key = KEY): { forecast: Forecast | null; offline: boolean } {
+  const [saved, setSaved] = useState<Saved | null>(() => load(key));
+  // Looks for a newer forecast now and then while the page stays open.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && setTick((n) => n + 1);
+    const timer = setInterval(again, 5 * 60_000);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, []);
   const [online, setOnline] = useState(navigator.onLine);
 
   useEffect(() => {
@@ -42,7 +54,7 @@ export function useFieldWeather(spot: { lat: number; lng: number } | null): { fo
   const lng = spot ? Math.round(spot.lng * 100) / 100 : null;
   useEffect(() => {
     if (lat === null || lng === null || !online) return;
-    const current = load();
+    const current = load(key);
     const moved = !current || Math.abs(current.lat - lat) > MOVED_DEG || Math.abs(current.lng - lng) > MOVED_DEG;
     if (!moved && Date.now() - current.forecast.fetchedAt < STALE_MS) return;
     const controller = new AbortController();
@@ -51,14 +63,14 @@ export function useFieldWeather(spot: { lat: number; lng: number } | null): { fo
         const next = { lat, lng, forecast };
         setSaved(next);
         try {
-          localStorage.setItem(KEY, JSON.stringify(next));
+          localStorage.setItem(key, JSON.stringify(next));
         } catch {
           // Storage full: it still shows until the page closes.
         }
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [lat, lng, online]);
+  }, [lat, lng, online, tick]);
 
   return { forecast: saved?.forecast ?? null, offline: !online };
 }

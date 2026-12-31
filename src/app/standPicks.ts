@@ -1,9 +1,9 @@
-import booleanIntersects from '@turf/boolean-intersects';
 import { useHubData } from '@/data/HubDataProvider';
 import { useForecast } from '@/data/useForecast';
 import { DEFAULT_RUT_PEAK, FORECAST_USES_LOCAL_DATA, scoreWindow, standOpportunity, summarizeCameras, type Opportunity, type WindowScore } from '@/lib/deerActivity';
 import { compassPointOf, rateStands, sitsFor, sortRated, type Sit, type StandRating } from '@/lib/standRating';
 import { rateThroughSit, type SitSummary } from '@/lib/sitRating';
+import { reachInto } from '@/lib/scentReach';
 import { areaTypeInfo } from '@/lib/styles';
 import { hourAt, weatherAt, type Forecast } from '@/lib/weather';
 import { thermalAt, withThermals } from '@/lib/thermals';
@@ -62,12 +62,11 @@ export function standPicks(input: StandPicksInput) {
   // Thermals at the picked time: which way they run and how much they lead the wind.
   // On flat open ground, for the Thermals card; each stand gets its own from its slope.
   const thermal = forecast ? thermalAt(forecast, forecastTime ?? now) : null;
-  const thermalInto = (path: [number, number][]) =>
-    sensitiveAreas.filter((a) => booleanIntersects({ type: 'LineString', coordinates: path }, a.geometry)).map((a) => a.name);
+  const reachOf = reachInto(sensitiveAreas);
   // elevationTick: re-rate once lidar elevation around the stands arrives.
   void elevationTick;
   const rateWithThermals = (stands: typeof forecastStands) =>
-    ratingHour ? withThermals(rateStands(stands, ratingHour, sensitiveAreas), forecast, forecastTime ?? now, elevationAt, thermalInto) : [];
+    ratingHour ? withThermals(rateStands(stands, ratingHour, sensitiveAreas), forecast, forecastTime ?? now, elevationAt, reachOf) : [];
   // A morning or evening sit is rated through the whole sit, every 15 minutes;
   // the slider only moves the cones and thermal paths. A single hour picked
   // from the strip is rated at that hour.
@@ -82,7 +81,7 @@ export function standPicks(input: StandPicksInput) {
     const inputs = [forecast, hub.markers, hub.areas, hub.settings];
     const cached = sitRatingCache.current;
     if (cached && cached.key === key && cached.inputs.every((x, i) => x === inputs[i])) return cached.value;
-    const value = rateThroughSit(forecastStands, forecast, pickedSit, sensitiveAreas, elevationAt, thermalInto);
+    const value = rateThroughSit(forecastStands, forecast, pickedSit, sensitiveAreas, elevationAt, reachOf);
     sitRatingCache.current = { key, inputs, value };
     return value;
   })();

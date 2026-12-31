@@ -11,8 +11,12 @@ import type { SitSummary } from '@/lib/sitRating';
 
 export type StandRating = 'good' | 'ok' | 'bad' | 'unset';
 
-export interface RatedStand {
-  stand: MapMarker;
+// What rating a stand needs to know about it: the hub's pins and the phone's stands both have it.
+export type StandSpot = Pick<MapMarker, 'id' | 'name' | 'lat' | 'lng' | 'goodWinds'>;
+export type ScentArea = Pick<MapArea, 'name' | 'geometry'>;
+
+export interface RatedStand<S extends StandSpot = MapMarker> {
+  stand: S;
   rating: StandRating;
   reason: string;
   // The rating from the wind alone (its good winds and the cone), before thermals
@@ -54,7 +58,7 @@ function stepsApart(a: CompassPoint, b: CompassPoint): number {
 
 // sensitiveAreas: areas where deer bed or hide (bedding, sanctuaries, or custom
 // types marked that way in Settings); scent drifting into one makes a stand Bad.
-export function rateStand(stand: MapMarker, hour: ForecastHour, sensitiveAreas: MapArea[] = []): RatedStand {
+export function rateStand<S extends StandSpot>(stand: S, hour: ForecastHour, sensitiveAreas: ScentArea[] = []): RatedStand<S> {
   const cone = scentCone(stand.lng, stand.lat, hour);
   const scentInto = sensitiveAreas
     .filter((a) => booleanIntersects(cone, a.geometry))
@@ -67,7 +71,7 @@ export function rateStand(stand: MapMarker, hour: ForecastHour, sensitiveAreas: 
   return { stand, cone, scentInto, ...windRating, windRating: windRating.rating };
 }
 
-function rateWind(stand: MapMarker, hour: ForecastHour): { rating: StandRating; reason: string } {
+function rateWind(stand: StandSpot, hour: ForecastHour): { rating: StandRating; reason: string } {
   const wind = compassPointOf(hour.windFromDeg);
   if (stand.goodWinds.length === 0) {
     return { rating: 'unset', reason: 'Pick its good winds to rate it.' };
@@ -95,7 +99,7 @@ function rateWind(stand: MapMarker, hour: ForecastHour): { rating: StandRating; 
 const ORDER: Record<StandRating, number> = { good: 0, ok: 1, bad: 2, unset: 3 };
 
 // Good first, then Maybe, Bad, unset; within a group the most good time first, then by name.
-export function sortRated<T extends { stand: MapMarker; rating: StandRating; sit?: SitSummary }>(rated: T[]): T[] {
+export function sortRated<T extends { stand: StandSpot; rating: StandRating; sit?: SitSummary }>(rated: T[]): T[] {
   return [...rated].sort(
     (a, b) =>
       ORDER[a.rating] - ORDER[b.rating] ||
@@ -105,7 +109,7 @@ export function sortRated<T extends { stand: MapMarker; rating: StandRating; sit
   );
 }
 
-export function rateStands(stands: MapMarker[], hour: ForecastHour, sensitiveAreas: MapArea[] = []): RatedStand[] {
+export function rateStands<S extends StandSpot>(stands: S[], hour: ForecastHour, sensitiveAreas: ScentArea[] = []): RatedStand<S>[] {
   return stands
     .map((s) => rateStand(s, hour, sensitiveAreas))
     .sort((a, b) => ORDER[a.rating] - ORDER[b.rating] || a.stand.name.localeCompare(b.stand.name, undefined, { numeric: true }));

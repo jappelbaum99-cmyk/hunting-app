@@ -12,6 +12,8 @@
 // - Between warm enough and cool enough the air swirls.
 // - Wind wins once it blows: under about 5 mph thermals lead, over about 12 mph
 //   the wind carries the scent and thermals only bend it.
+import type { Polygon, Position } from 'geojson';
+
 import { weatherAt, type Forecast } from '@/lib/weather';
 
 export type ThermalPhase = 'falling' | 'rising' | 'switching';
@@ -21,10 +23,13 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 // Sun on the ground (W/m²) above which it warms enough to send air uphill, and
 // below which it cools and air drains down. Between them the air swirls. On
-// flat ground on a clear November day these land about 1½ hours after sunrise
-// and 1¼ hours before sunset.
+// flat ground on a clear November day air turns uphill about 1½ hours after
+// sunrise, stops rising about 1¼ hours before sunset and drains soon after.
 const RISE_WM2 = 170;
 const FALL_WM2 = 140;
+// The ground answers the sun a little late in the morning, while the night's
+// cold air burns off, but starts cooling as soon as the evening sun gets weak.
+const MORNING_LAG = 15 * MINUTE;
 // How far ahead to look for the next change.
 const LOOKAHEAD = 24 * HOUR;
 const SCAN_STEP = 10 * MINUTE;
@@ -80,12 +85,16 @@ export function sunPosition(time: number, lat: number, lng: number): { elevation
   return { elevation: elevation / RAD, azimuth: ((azimuth / RAD) + 360) % 360 };
 }
 
-// Sun on the ground, W/m², for the hour just before `time` (the ground warms
-// from the sun it has had). Flat ground when `terrain` is null.
+// Sun warming the ground at `time`, W/m²: the sun right then, or up to a
+// quarter hour before in the morning. Flat ground when `terrain` is null.
 export function sunOnGround(forecast: Forecast, time: number, terrain: Terrain | null): number {
-  const hour = weatherAt(forecast, time);
-  // The sun's angle halfway through that hour.
-  const sun = sunPosition(time - 30 * MINUTE, forecast.lat, forecast.lng);
+  // 1 through the morning, easing to 0 across the middle of the day.
+  const morning = Math.min(1, Math.max(0, 0.5 + (180 - sunPosition(time, forecast.lat, forecast.lng).azimuth) / 60));
+  const at = time - MORNING_LAG * morning;
+  const sun = sunPosition(at, forecast.lat, forecast.lng);
+  // Each hour's sunshine is the average over the hour before it, so the
+  // sunshine at a moment is centered half an hour later in the forecast.
+  const hour = weatherAt(forecast, at + 30 * MINUTE);
   const sinElev = Math.sin(Math.max(0, sun.elevation) * RAD);
   if (sinElev <= 0.01) return 0;
   let direct = hour.directWm2;
@@ -142,17 +151,32 @@ export function thermalAt(forecast: Forecast, time: number, terrain: Terrain | n
   return { phase, nextChange, nextPhase, sunWm2: sun, ...againstWind(drive, hour.windMph) };
 }
 
-// When thermals run uphill on this ground on the day of `time` (first and
-// last rising moment), or null if the sun never warms it enough.
+// The forecast day `time` belongs to: the one whose midday is closest, so late
+// evening goes with the day just over and the small hours with the one coming.
+function dayOf(forecast: Forecast, time: number): Forecast['days'][number] | null {
+  let best: Forecast['days'][number] | null = null;
+  let gap = 14 * HOUR;
+  for (const day of forecast.days) {
+    const away = Math.abs(time - (day.sunrise + day.sunset) / 2);
+    if (away < gap) {
+      best = day;
+      gap = away;
+    }
+  }
+  return best;
+}
+
+// When thermals run uphill on this ground on the day of `time` (from the first
+// rising moment to when it stops), or null if the sun never warms it enough.
 export function risingWindow(forecast: Forecast, time: number, terrain: Terrain | null): { start: number; end: number } | null {
-  const day = forecast.days.find((d) => time >= d.sunrise - 6 * HOUR && time < d.sunset + 6 * HOUR) ?? null;
+  const day = dayOf(forecast, time);
   if (!day) return null;
   let start: number | null = null;
   let end: number | null = null;
-  for (let t = day.sunrise; t <= day.sunset + HOUR; t += SCAN_STEP) {
+  for (let t = day.sunrise - 1.5 * HOUR; t < day.sunset + HOUR; t += SCAN_STEP) {
     if (phaseFor(sunOnGround(forecast, t, terrain)) === 'rising') {
       start ??= t;
-      end = t;
+      end = t + SCAN_STEP;
     }
   }
   return start !== null && end !== null ? { start, end } : null;
@@ -202,7 +226,7 @@ const OPPOSITE: Record<string, string> = {
 // Rising, falling and switching through the day of `time` on this ground,
 // with plain advice for getting in and out.
 export function thermalDay(forecast: Forecast, time: number, terrain: Terrain | null): ThermalDay | null {
-  const day = forecast.days.find((d) => time >= d.sunrise - 8 * HOUR && time < d.sunset + 8 * HOUR);
+  const day = dayOf(forecast, time);
   if (!day) return null;
   const start = day.sunrise - 1.5 * HOUR;
   const end = day.sunset + HOUR;
@@ -353,6 +377,9 @@ export interface ThermalPath {
   dropM: number;
 }
 
+// How far around a stand the land is needed for its path and shelter.
+export const THERMAL_RADIUS_M = 400;
+
 const STEP_M = 8;
 // Slope is measured across this distance, so lidar bumps (logs, brush piles) don't steer it.
 const SLOPE_SPAN_M = 12;
@@ -467,14 +494,24 @@ export function directionWord(from: [number, number], to: [number, number]): str
   return WORDS[Math.round(deg / 45) % 8];
 }
 
+// The path goes nowhere much: flat ground, a bench or a bottom, or the wind holds it.
+export function barelyMoved(path: Pick<ThermalPath, 'points' | 'dropM'>): boolean {
+  return path.points.length - 1 <= 3 || Math.abs(path.dropM) * 3.281 < 3;
+}
+
+// Thermals that can't move scent because there's enough wind to carry it off instead.
+function windOutweighs(state: ThermalState, path: ThermalPath): boolean {
+  return barelyMoved(path) && state.pull < 0.5 && state.windMph >= 3;
+}
+
 // One line for a stand, e.g. "Thermals (strong) drain your scent 18 ft down to the northeast and pool there."
 export function thermalReason(state: ThermalState, path: ThermalPath | null): string {
   if (state.phase === 'switching') return 'Thermals are switching, so scent may swirl around the stand.';
   if (!path) return state.phase === 'falling' ? 'Thermals are falling, but the ground here is flat.' : 'Thermals are rising, but the ground here is flat.';
   const feet = Math.round(Math.abs(path.dropM) * 3.281);
+  if (windOutweighs(state, path)) return 'The wind outweighs the thermals here, so it carries your scent.';
   // Barely moved: settles right around the stand.
-  const lengthM = (path.points.length - 1) * STEP_M;
-  if (lengthM <= 3 * STEP_M || feet < 3) {
+  if (barelyMoved(path)) {
     return state.phase === 'falling'
       ? `Thermals (${state.strength}) let your scent settle and pool right around the stand.`
       : `Thermals (${state.strength}) hold your scent near the stand; there's little slope above it.`;
@@ -485,14 +522,52 @@ export function thermalReason(state: ThermalState, path: ThermalPath | null): st
   return `Thermals (${state.strength}) ${verb}${end}.`;
 }
 
+// ---------- How wide the scent spreads ----------
+
+// How much wider the scent around a path gets per meter it travels (each
+// side), more when thermals only weakly steer it.
+export const spreadRate = (pull: number) => 0.1 + 0.3 * (1 - Math.max(0, Math.min(1, pull)));
+
+// A band around the path that widens with distance: `rate` meters each side
+// per meter along, plus a little at the stand. Null for too short a path.
+export function thermalBand(points: [number, number][], rate: number, factor: number): Polygon | null {
+  if (points.length < 2) return null;
+  const lat0 = points[0][1];
+  const mPerLng = 111_320 * Math.cos((lat0 * Math.PI) / 180);
+  const mPerLat = 110_540;
+  const xy = points.map(([lng, lat]) => [(lng - points[0][0]) * mPerLng, (lat - lat0) * mPerLat]);
+  const left: Position[] = [];
+  const right: Position[] = [];
+  let along = 0;
+  for (let i = 0; i < xy.length; i++) {
+    if (i > 0) along += Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]);
+    const a = xy[Math.max(0, i - 1)];
+    const b = xy[Math.min(xy.length - 1, i + 1)];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    // Square to the path.
+    const nx = -(b[1] - a[1]) / len;
+    const ny = (b[0] - a[0]) / len;
+    const half = 3 * factor + along * rate;
+    left.push([points[0][0] + (xy[i][0] + nx * half) / mPerLng, lat0 + (xy[i][1] + ny * half) / mPerLat]);
+    right.push([points[0][0] + (xy[i][0] - nx * half) / mPerLng, lat0 + (xy[i][1] - ny * half) / mPerLat]);
+  }
+  if (along < 1) return null;
+  const ring = [...left, ...right.reverse()];
+  ring.push(ring[0]);
+  return { type: 'Polygon', coordinates: [ring] };
+}
+
 // ---------- Rating stands with thermals ----------
 
-// Thermals on their own: good (carrying scent clear), swirling (switching, so
-// scent wanders), bad (into bedding), or weak (the wind leads; no say).
-export type ThermalRating = 'good' | 'swirl' | 'bad' | 'weak';
+// Thermals on their own: good (carrying scent clear), pooling (scent sits
+// around the stand), close (passing the edge of bedding), swirling (switching,
+// so scent wanders), bad (into bedding), or weak (the wind leads; no say).
+export type ThermalRating = 'good' | 'pool' | 'near' | 'swirl' | 'bad' | 'weak';
 
 export const THERMAL_RATING_LABELS: Record<ThermalRating, string> = {
   good: 'Good',
+  pool: 'Pooling',
+  near: 'Close to bedding',
   swirl: 'Swirling',
   bad: 'Bad',
   weak: 'Weak',
@@ -509,19 +584,31 @@ export interface StandThermal {
   // 0 open to the wind, 1 fully sheltered.
   shelter: number;
   path: [number, number][] | null;
-  // Bedding areas and sanctuaries the thermal path runs into.
+  // Bedding areas and sanctuaries the thermals carry scent into, and ones
+  // only the thin edge of the scent brushes.
   into: string[];
+  near: string[];
 }
+
+// The bedding areas and sanctuaries a thermal path reaches (see scentReach.ts).
+export interface ScentReach {
+  into: string[];
+  near: string[];
+}
+export type ReachOf = (path: [number, number][], pull: number) => ScentReach;
+const NOTHING: ScentReach = { into: [], near: [] };
 
 // How much thermals must lead before scent they carry into bedding makes a stand Bad.
 export const BAD_PULL = 0.35;
 // Below this the wind leads and thermals only bend the scent.
 export const WEAK_PULL = 0.25;
 
-export function thermalRating(phase: ThermalPhase, pull: number, intoSomething: boolean): ThermalRating {
-  if (intoSomething && pull >= BAD_PULL) return 'bad';
+export function thermalRating(phase: ThermalPhase, pull: number, reach: ScentReach, path: Pick<ThermalPath, 'points' | 'dropM'> | null): ThermalRating {
+  if (reach.into.length > 0 && pull >= BAD_PULL) return 'bad';
   if (pull < WEAK_PULL) return 'weak';
-  return phase === 'switching' ? 'swirl' : 'good';
+  if (phase === 'switching') return 'swirl';
+  if (reach.near.length > 0 && pull >= BAD_PULL) return 'near';
+  return !path || barelyMoved(path) ? 'pool' : 'good';
 }
 
 // Adds each stand's thermal path and note, and marks a stand Bad when
@@ -531,14 +618,14 @@ export function withThermals<T extends { stand: { lng: number; lat: number }; ra
   forecast: Forecast | null,
   time: number,
   elevationAt: ElevationAt,
-  intersects: (path: [number, number][]) => string[],
+  reachOf: ReachOf,
 ): (T & { thermal?: StandThermal })[] {
   if (!forecast || forecast.hours.length === 0) return rated;
   const windFromDeg = weatherAt(forecast, time).windFromDeg;
   return rated.map((r) => {
     // No lidar here yet (still loading, or offline without saved maps).
     if (elevationAt(r.stand.lng, r.stand.lat) === null) {
-      return { ...r, thermal: { reason: 'Thermals: terrain is still loading (needs internet or saved maps).', rating: 'weak', shelter: 0, phase: 'switching', ends: null, pull: 0, path: null, into: [] } };
+      return { ...r, thermal: { reason: 'Thermals: terrain is still loading (needs internet or saved maps).', rating: 'weak', shelter: 0, phase: 'switching', ends: null, pull: 0, path: null, into: [], near: [] } };
     }
     const start: [number, number] = [r.stand.lng, r.stand.lat];
     // This stand's own timing, from the sun on its slope.
@@ -548,23 +635,30 @@ export function withThermals<T extends { stand: { lng: number; lat: number }; ra
     const shelter = shelterAt(start, windFromDeg, elevationAt);
     const local = withWind(state, shelteredWind(state.windMph, shelter));
     const path = traceThermalPath(start, local, windFromDeg, elevationAt);
-    const into = path ? intersects(path.points) : [];
-    const rating = thermalRating(local.phase, local.pull, into.length > 0);
+    // Wind strong enough to stop the thermals carries the scent itself, so
+    // there's no thermal path to show.
+    const windLeads = path !== null && windOutweighs(local, path);
+    const { into, near } = path && !windLeads ? reachOf(path.points, local.pull) : NOTHING;
+    const rating = windLeads ? 'weak' : thermalRating(local.phase, local.pull, { into, near }, path);
     const thermal: StandThermal = {
       rating,
       reason:
         thermalReason(local, path) +
-        (local.phase === 'switching' ? '' : shelterNote(shelter, windFromDeg, state.windMph)) +
+        (local.phase === 'switching' || windLeads ? '' : shelterNote(shelter, windFromDeg, state.windMph)) +
         slopeTimesNote(forecast, time, terrain),
       shelter: shelter?.amount ?? 0,
       phase: local.phase,
-      ends: path?.ends ?? null,
+      ends: windLeads ? null : (path?.ends ?? null),
       pull: local.pull,
-      path: path?.points ?? null,
+      path: windLeads ? null : (path?.points ?? null),
       into,
+      near,
     };
     if (rating === 'bad' && r.rating !== 'unset') {
       return { ...r, rating: 'bad', reason: `Thermals carry scent into ${into.join(' and ')}.`, thermal };
+    }
+    if (rating === 'near' && r.rating === 'good') {
+      return { ...r, rating: 'ok', reason: `Good wind, but thermals carry scent close to ${near.join(' and ')}.`, thermal };
     }
     // A good wind doesn't help while the air is turning over: scent wanders.
     if (rating === 'swirl' && r.rating === 'good') {

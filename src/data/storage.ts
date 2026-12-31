@@ -46,8 +46,12 @@ interface HubBridge {
   tempestHistory(from: number, to: number): Promise<StationHour[]>;
   tempestOpenTokens(): Promise<void>;
   // Trail camera photos (see electron/main.cjs). Reads only from folders picked
-  // in the folder dialog; writes only inside the photo library.
+  // in a dialog and camera cards; writes only inside the photo library.
   pickFolder(purpose: 'source' | 'library'): Promise<string | null>;
+  // Camera cards plugged in (drives with a DCIM folder), readable without picking them.
+  findPhotoCards(): Promise<{ dir: string; name: string }[]>;
+  // Pictures picked one by one, all from one folder; null when cancelled.
+  pickPhotos(): Promise<{ dir: string; files: { rel: string; size: number; mtimeMs: number }[] } | null>;
   defaultPhotoLibrary(): Promise<string>;
   setPhotoLibrary(dir: string): Promise<string>;
   listPhotos(dir: string): Promise<{ rel: string; size: number; mtimeMs: number }[]>;

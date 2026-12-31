@@ -5,10 +5,8 @@ import { isHuntingSpot } from '@/lib/featureTypes';
 import { DEFAULT_DOE_IMAGE_DAYS, doeOnlyToClear, doeOnlyUndated } from '@/lib/photos';
 import { todayDate } from '@/lib/plotLog';
 import { dueCards, type SchedulePlace } from '@/lib/schedules';
-import { loadElevationAround } from '@/map/elevation';
-
-// How far around each stand lidar elevation is loaded for thermal paths, meters.
-export const THERMAL_RADIUS_M = 400;
+import { keepLoadingElevation } from '@/map/elevation';
+import { THERMAL_RADIUS_M } from '@/lib/thermals';
 
 interface BackgroundJobs {
   hub: ReturnType<typeof useHubData>;
@@ -38,15 +36,15 @@ export function useBackgroundJobs({ hub, onNotice, wantThermals, onElevation }: 
   }, [hub.settings.photoLibrary]);
 
   // Lidar elevation around the stands, for thermal paths. Fetched (or read
-  // from the saved maps) once per stand spot; the paths redraw when it lands.
+  // from the saved maps) once per stand spot, trying again while the server is
+  // busy; the paths redraw as it lands.
   const thermalSpots = hub.loaded && wantThermals
     ? hub.markers.filter((m) => isHuntingSpot(m.type, hub.settings.customPinTypes)).map((m) => [m.lng, m.lat] as [number, number])
     : [];
   const thermalSpotsKey = thermalSpots.map((p) => p.join(',')).join(';');
   useEffect(() => {
     if (thermalSpots.length === 0) return;
-    // Already-loaded tiles resolve at once; either way the paths redraw after.
-    void loadElevationAround(thermalSpots, THERMAL_RADIUS_M).then(onElevation);
+    return keepLoadingElevation(thermalSpots, THERMAL_RADIUS_M, onElevation);
   }, [thermalSpotsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Doe-only photos: image files go to the Recycle Bin a week (or as set) after

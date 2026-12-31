@@ -9,6 +9,7 @@ const { autoUpdater } = require('electron-updater');
 const detector = require('./detector.cjs');
 const { createBackups } = require('./backups.cjs');
 const { createTempest } = require('./tempest.cjs');
+const { findCards } = require('./photoCards.cjs');
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -215,7 +216,7 @@ async function clearTileCache() {
 }
 
 // Trail camera photos. The UI may only read folders the person picked in a
-// folder dialog, and only write inside the photo library they chose.
+// dialog and camera cards (a drive's DCIM folder), and only write inside the photo library they chose.
 const sourceRoots = new Set();
 let libraryRoot = null;
 const PHOTO_FILE = /\.(jpe?g)$/i;
@@ -244,7 +245,8 @@ function defaultPhotoLibrary() {
 async function pickFolder(event, purpose) {
   const win = BrowserWindow.fromWebContents(event.sender);
   const result = await dialog.showOpenDialog(win, {
-    title: purpose === 'library' ? 'Where should trail camera photos be kept?' : 'Folder of trail camera photos (e.g. the SD card)',
+    // Windows leaves files out of a folder picker, so a full card looks empty there.
+    title: purpose === 'library' ? 'Where should trail camera photos be kept?' : "Pick the folder, then Select Folder (Windows doesn't show the photos here)",
     properties: ['openDirectory', 'createDirectory'],
     defaultPath: purpose === 'library' ? defaultPhotoLibrary() : undefined,
   });
@@ -253,6 +255,34 @@ async function pickFolder(event, purpose) {
   if (purpose === 'library') libraryRoot = dir;
   else sourceRoots.add(dir);
   return dir;
+}
+
+// Camera cards plugged in right now. Finding one lets the UI read it, the same as picking it.
+async function findPhotoCards() {
+  const cards = await findCards();
+  for (const card of cards) sourceRoots.add(card.dir);
+  return cards;
+}
+
+// Picking the pictures themselves, where Windows does show them.
+async function pickPhotos(event) {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Pick the photos to copy in (Ctrl+A picks them all)',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Photos', extensions: ['jpg', 'jpeg'] }],
+  });
+  const picked = result.canceled ? [] : result.filePaths.filter((file) => PHOTO_FILE.test(file));
+  if (!picked.length) return null;
+  const dir = path.resolve(path.dirname(picked[0]));
+  sourceRoots.add(dir);
+  const files = [];
+  for (const file of picked) {
+    if (path.resolve(path.dirname(file)) !== dir) continue;
+    const info = await fs.stat(file);
+    files.push({ rel: path.basename(file), size: info.size, mtimeMs: info.mtimeMs });
+  }
+  return { dir, files: files.sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true })) };
 }
 
 async function setPhotoLibrary(_event, dir) {
@@ -528,6 +558,8 @@ app.whenReady().then(() => {
   ipcMain.handle('hub:tempestHistory', (_event, from, to) => tempest.history(Number(from), Number(to)));
   ipcMain.handle('hub:tempestOpenTokens', () => shell.openExternal(TEMPEST_TOKENS));
   ipcMain.handle('hub:pickFolder', pickFolder);
+  ipcMain.handle('hub:findPhotoCards', findPhotoCards);
+  ipcMain.handle('hub:pickPhotos', pickPhotos);
   ipcMain.handle('hub:defaultPhotoLibrary', () => defaultPhotoLibrary());
   ipcMain.handle('hub:setPhotoLibrary', setPhotoLibrary);
   ipcMain.handle('hub:listPhotos', listPhotos);

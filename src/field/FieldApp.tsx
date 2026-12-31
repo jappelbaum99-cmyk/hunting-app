@@ -27,6 +27,9 @@ import { useStationFeed } from '@/field/useStationFeed';
 import { WeatherTab } from '@/field/WeatherTab';
 import { useFieldWeather } from '@/field/useFieldWeather';
 import { SentBadge, SentTools, type SentStatus } from '@/field/SentTools';
+import { StandForecastCard, StandVerdict } from '@/field/StandForecast';
+import { useStandPicks, type FieldRated } from '@/field/useStandPicks';
+import { suggestStand } from '@/lib/standSuggest';
 import { WalkCard } from '@/field/WalkCard';
 import { WherePicker } from '@/field/WherePicker';
 import { lineLengthM, metersBetween, packPoints, simplifyLine } from '@/lib/trails';
@@ -176,6 +179,10 @@ export function FieldApp() {
   // Weather for the stand being hunted, else the first stand, else where the phone is.
   const activeStand = data.stands.find((s) => s.id === active?.standId);
   const weather = useFieldWeather(activeStand ?? active?.spot ?? data.stands[0] ?? gps.fix);
+
+  // Stand picks: wind and thermals for every stand, worked out on the phone.
+  const [windOn, setWindOn] = useState(false);
+  const picks = useStandPicks(data, gps.fix, { picks: tab === 'stands' || (tab === 'map' && windOn), now: tab === 'hunt' && !active });
 
   // The camp's own weather station, if a hub is connected to one.
   const [weatherDays, setWeatherDays] = useState(1);
@@ -333,11 +340,22 @@ export function FieldApp() {
               setData((d) => ({ ...d, reports: [report, ...d.reports], activeReportId: report.id }));
             }}
             campHunts={campHunts}
+            rated={picks.now}
+            gpsError={gps.error}
             onChange={saveReport}
             onEnd={(report) => {
               saveReport({ ...report, end: new Date().toISOString() });
               setData((d) => ({ ...d, activeReportId: null }));
               setMessage(data.camp ? 'Hunt saved. It goes to camp as soon as you have signal.' : 'Hunt saved. Send it to the hub from the Send tab.');
+            }}
+          />
+        )}
+        {tab === 'stands' && data.stands.length > 0 && (
+          <StandForecastCard
+            picks={picks}
+            onMap={() => {
+              setWindOn(true);
+              setTab('map');
             }}
           />
         )}
@@ -378,6 +396,9 @@ export function FieldApp() {
                 tools={{ pin: pinTool, walk: walkTool, soil: soilCard }}
                 pinSpot={pinSpot}
                 onPinSpot={setPinSpot}
+                picks={picks}
+                wind={windOn}
+                onWind={setWindOn}
               />
             </Suspense>
           </MapFallback>
@@ -551,6 +572,8 @@ function WeatherNow({ forecast, offline }: { forecast: Forecast | null; offline:
   );
 }
 
+const yardsAway = (m: number) => (m < 1000 ? `${Math.max(1, Math.round(m * 1.0936))} yd` : `${(m / 1609.34).toFixed(1)} mi`);
+
 // The hunt picker's choice for a spot that isn't a stand.
 const NEW_SPOT = 'new-spot';
 
@@ -560,29 +583,26 @@ function HuntTab(props: {
   fix: Fix | null;
   // Hunts from the rest of the camp (not this phone's own).
   campHunts: HuntReport[];
+  // Each stand's rating right now, for the one picked.
+  rated: FieldRated[];
+  gpsError: string | null;
   onStart(standId: string | null, spot: HuntSpot | null): void;
   onChange(report: HuntReport): void;
   onEnd(report: HuntReport): void;
 }) {
   const { data, active, campHunts } = props;
-  const [standId, setStandId] = useState<string>('');
+  // What the hunter picked from the list ('' is No stand); null until they do,
+  // so the stand GPS says they're at is used and keeps up as the fix settles.
+  const [choice, setChoice] = useState<string | null>(null);
   const [spotName, setSpotName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const placeName = (r: HuntReport) => huntPlaceName(r, data.stands);
-  const newSpot = standId === NEW_SPOT;
   const fresh = props.fix && Date.now() - props.fix.at < 60_000 ? props.fix : null;
-
-  // Set once the hunter picks from the list (No stand included), so GPS
-  // doesn't switch it back to the closest stand.
-  const [picked, setPicked] = useState(false);
-  // Suggest the closest stand from GPS, until one is picked.
-  useEffect(() => {
-    if (picked || standId || !props.fix || data.stands.length === 0) return;
-    const { lat, lng } = props.fix;
-    const closest = [...data.stands].sort((a, b) => Math.hypot(a.lat - lat, a.lng - lng) - Math.hypot(b.lat - lat, b.lng - lng))[0];
-    setStandId(closest.id);
-  }, [props.fix, data.stands, standId, picked]);
+  const suggestion = fresh && data.stands.length ? suggestStand(data.stands, fresh) : null;
+  const standId = choice ?? suggestion?.at?.stand.id ?? '';
+  const newSpot = standId === NEW_SPOT;
+  const ratedNow = props.rated.find((r) => r.stand.id === standId);
 
   if (active) {
     return (
@@ -623,13 +643,37 @@ function HuntTab(props: {
     <>
       <section className="field-card">
         <h2>Start a hunt</h2>
-        <select
-          value={standId}
-          onChange={(e) => {
-            setPicked(true);
-            setStandId(e.target.value);
-          }}
-        >
+        {data.stands.length > 0 && (
+          <div className="stand-suggest" role="status">
+            {!suggestion ? (
+              <p className="field-hint">{props.gpsError ? 'Pick your stand. With location on, the one you’re at is picked for you.' : 'Finding your location to suggest a stand…'}</p>
+            ) : suggestion.at ? (
+              <>
+                <p>
+                  <Icon name="locate" size={18} />
+                  <span>
+                    Looks like you&apos;re at <strong>{suggestion.at.stand.name}</strong> <span className="muted">({yardsAway(suggestion.at.meters)} away)</span>
+                  </span>
+                </p>
+                {suggestion.unsure && <p className="field-hint">Another stand is about as close as your GPS can tell (±{yardsAway(fresh!.accuracyM)}), so check it&apos;s the right one.</p>}
+              </>
+            ) : suggestion.nearby.length > 0 ? (
+              <p className="field-hint">You&apos;re not at a stand yet. Closest to you:</p>
+            ) : (
+              <p className="field-hint">No stands within a mile of you.</p>
+            )}
+            {suggestion && (!suggestion.at || suggestion.unsure || standId !== suggestion.at.stand.id) && suggestion.nearby.length > 0 && (
+              <div className="stand-suggest-list">
+                {suggestion.nearby.map(({ stand, meters }) => (
+                  <button key={stand.id} className={standId === stand.id ? 'active' : ''} aria-pressed={standId === stand.id} onClick={() => setChoice(stand.id)}>
+                    {stand.name} <small>{yardsAway(meters)}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <select value={standId} onChange={(e) => setChoice(e.target.value)} aria-label="Where you're hunting">
           <option value="">No stand / walking</option>
           <option value={NEW_SPOT}>New spot (a tree, a climber…)</option>
           {data.stands.map((s) => (
@@ -638,6 +682,7 @@ function HuntTab(props: {
             </option>
           ))}
         </select>
+        {ratedNow && <StandVerdict r={ratedNow} when="right now" />}
         {newSpot && (
           <>
             <input type="text" placeholder="Name it (optional), e.g. big oak on the bench" value={spotName} onChange={(e) => setSpotName(e.target.value)} />
@@ -658,14 +703,13 @@ function HuntTab(props: {
           disabled={newSpot && !fresh}
           onClick={() => {
             if (!newSpot) {
-              setPicked(false);
+              setChoice(null);
               return props.onStart(standId || null, null);
             }
             if (!fresh) return;
             props.onStart(null, { lat: fresh.lat, lng: fresh.lng, accuracyM: Math.round(fresh.accuracyM), name: spotName.trim() || null });
             setSpotName('');
-            setStandId('');
-            setPicked(false);
+            setChoice(null);
           }}
         >
           {newSpot ? "I'm hunting here" : standId ? "I'm in the stand" : "I'm hunting (no stand)"}

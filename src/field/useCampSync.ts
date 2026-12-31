@@ -4,7 +4,7 @@ import type { FieldData } from '@/field/fieldData';
 import { sendHunt, sendNote, sendPin, sendTrack, watchHunts, watchCampInfo, watchStands } from '@/lib/camp';
 import { unpackCampBoard } from '@/lib/actionBoard';
 import { unpackCampWeather } from '@/lib/station';
-import { unpackCampMap } from '@/lib/campMap';
+import { keepScentMarks, unpackCampMap } from '@/lib/campMap';
 
 const RETRY_MS = 30_000;
 
@@ -74,7 +74,7 @@ export function useCampSync(data: FieldData, setData: (update: (d: FieldData) =>
           const campBoard = freshBoard ?? d.campBoard ?? null;
           const open = new Set(campBoard?.cards.filter((c) => c.status !== 'done').map((c) => c.id));
           const notes = d.notes.filter((n) => !handled[n.id] && !(n.done && campBoard && !open.has(n.done)));
-          return { ...d, pinTypes, handled, plots, notes, weatherUrl, ...(fresh ? { map: fresh } : {}), ...(freshBoard ? { campBoard: freshBoard } : {}), ...(campWeather ? { campWeather } : {}) };
+          return { ...d, pinTypes, handled, plots, notes, weatherUrl, ...(fresh ? { map: keepScentMarks(fresh, d.map) } : {}), ...(freshBoard ? { campBoard: freshBoard } : {}), ...(campWeather ? { campWeather } : {}) };
         });
       },
       setError,

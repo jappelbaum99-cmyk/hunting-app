@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('hub', {
   tempestHistory: (from, to) => ipcRenderer.invoke('hub:tempestHistory', from, to),
   tempestOpenTokens: () => ipcRenderer.invoke('hub:tempestOpenTokens'),
   pickFolder: (purpose) => ipcRenderer.invoke('hub:pickFolder', purpose),
+  findPhotoCards: () => ipcRenderer.invoke('hub:findPhotoCards'),
+  pickPhotos: () => ipcRenderer.invoke('hub:pickPhotos'),
   defaultPhotoLibrary: () => ipcRenderer.invoke('hub:defaultPhotoLibrary'),
   setPhotoLibrary: (dir) => ipcRenderer.invoke('hub:setPhotoLibrary', dir),
   listPhotos: (dir) => ipcRenderer.invoke('hub:listPhotos', dir),

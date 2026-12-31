@@ -5,11 +5,10 @@
 // - Bad: bad for at least a quarter of it (an hour of a four hour sit), since
 //   scent blowing into bedding for that long can ruin the spot;
 // - Maybe: anything in between.
-import type { MapArea, MapMarker } from '@/types/models';
 import type { Forecast } from '@/lib/weather';
 import { weatherAt } from '@/lib/weather';
-import { withThermals, type ElevationAt } from '@/lib/thermals';
-import { rateStands, type RatedStand, type Sit, type StandRating } from '@/lib/standRating';
+import { withThermals, type ElevationAt, type ReachOf } from '@/lib/thermals';
+import { rateStands, type RatedStand, type ScentArea, type Sit, type StandRating, type StandSpot } from '@/lib/standRating';
 
 const STEP = 15 * 60_000;
 const GOOD_SHARE = 0.75;
@@ -38,19 +37,19 @@ const WORDS: Record<StandRating, string> = { good: 'good', ok: 'maybe', bad: 'ba
 
 // Each stand's rating through the sit, by stand id.
 export function rateThroughSit(
-  stands: MapMarker[],
+  stands: StandSpot[],
   forecast: Forecast,
   sit: Sit,
-  sensitiveAreas: MapArea[],
+  sensitiveAreas: ScentArea[],
   elevationAt: ElevationAt,
-  intersects: (path: [number, number][]) => string[],
+  reachOf: ReachOf,
 ): Record<string, SitSummary> {
   const times: number[] = [];
   for (let t = sit.start; t < sit.end; t += STEP) times.push(t);
   times.push(sit.end);
-  const byStand = new Map<string, { time: number; r: RatedStand }[]>();
+  const byStand = new Map<string, { time: number; r: RatedStand<StandSpot> }[]>();
   for (const time of times) {
-    const rated = withThermals(rateStands(stands, weatherAt(forecast, time), sensitiveAreas), forecast, time, elevationAt, intersects);
+    const rated = withThermals(rateStands(stands, weatherAt(forecast, time), sensitiveAreas), forecast, time, elevationAt, reachOf);
     for (const r of rated) {
       const list = byStand.get(r.stand.id) ?? [];
       list.push({ time, r });
@@ -62,7 +61,7 @@ export function rateThroughSit(
   return out;
 }
 
-function summarize(samples: { time: number; r: RatedStand }[], sit: Sit): SitSummary {
+function summarize(samples: { time: number; r: RatedStand<StandSpot> }[], sit: Sit): SitSummary {
   // Stretches: runs of the same rating. Each sample stands for the time until the next one.
   const stretches: SitStretch[] = [];
   samples.forEach(({ time, r }, i) => {

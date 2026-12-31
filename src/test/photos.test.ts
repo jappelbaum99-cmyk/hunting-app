@@ -77,6 +77,29 @@ describe('Activity and bucks', () => {
     expect(activityOf(visits).counts.doe).toBe(6);
   });
 
+  it('counts the same buck once', () => {
+    const buck = (t: string, name?: string, cam = 'c1') => at(t, [{ kind: 'buck', count: 1, ...(name ? { buckName: name } : {}) }], cam, cam === 'c1' ? 'a1' : 'a2');
+    const count = (photos: ReturnType<typeof buck>[]) => buckSummary(photos, (p) => p.place!, spot).buckVisits;
+    // Back in front of the camera 50 minutes later.
+    expect(count([buck('2026-11-05T06:40:00'), buck('2026-11-05T07:30:00')])).toBe(1);
+    expect(count([buck('2026-11-05T06:40:00'), buck('2026-11-05T08:10:00')])).toBe(2);
+    // A named buck walking past a second camera.
+    expect(count([buck('2026-11-05T06:40:00', 'Big 8'), buck('2026-11-05T06:50:00', 'Big 8', 'c2')])).toBe(1);
+    // Unnamed ones at two cameras can't be told to be the same.
+    expect(count([buck('2026-11-05T06:40:00'), buck('2026-11-05T06:50:00', undefined, 'c2')])).toBe(2);
+    // Two different named bucks stay two.
+    expect(count([buck('2026-11-05T06:00:00', 'Big 8'), buck('2026-11-05T06:45:00', 'Split G2')])).toBe(2);
+  });
+
+  it('counts bucks in shooting light by week', () => {
+    const buck = (t: string) => at(t, [{ kind: 'buck', count: 1 }]);
+    // Around 6:40 AM sunrise and 5:00 PM sunset (Central) in early November.
+    const s = buckSummary([buck('2026-11-03T06:25:00-06:00'), buck('2026-11-04T05:30:00-06:00'), buck('2026-11-05T17:20:00-06:00'), buck('2026-11-12T19:00:00-06:00')], (p) => p.place!, spot);
+    expect(s.inLight).toBe(2);
+    expect(s.weeks.map((w) => [w.visits, w.inLight])).toEqual([[3, 2], [1, 0]]);
+    expect(s.peakLightWeek).toBe(s.weeks[0].start);
+  });
+
   it('builds buck profiles across seasons', () => {
     const s = buckSummary(list, (p) => p.place!, spot);
     expect(s.buckVisits).toBe(4);

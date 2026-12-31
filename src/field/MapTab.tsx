@@ -17,6 +17,9 @@ import { isHuntingSpot, pinTypeInfo } from '@/lib/featureTypes';
 import { boundsOf } from '@/lib/geo';
 import { compassPointOf } from '@/lib/standRating';
 import { formatDistance, lineLengthM, metersBetween } from '@/lib/trails';
+import { RATING_COLORS, StandVerdict, WindBar } from '@/field/StandForecast';
+import type { StandPicks } from '@/field/useStandPicks';
+import { addScentLayers, addStreakLayer, coneFeatures, flowStreaks, thermalFeatures } from '@/map/scentDrawing';
 import { AERIAL_TILE_URL, buildBaseStyle, DEFAULT_LAYERS, isDeviceLidar, LAYER_IDS, lidarStyleTiles, MO_AERIAL_TILE_URL, retryFailedTiles, setUpMapLibre } from '@/map/layers';
 import { DEFAULT_OFFLINE_RADIUS_M, planDownload, runDownload } from '@/map/offline';
 
@@ -201,6 +204,8 @@ function addCampLayers(map: maplibregl.Map) {
   const trails: maplibregl.FilterSpecification = ['==', ['get', 'kind'], 'trail'];
   map.addLayer({ id: 'trail-line', type: 'line', source: 'camp', filter: ['all', trails, ['!', ['get', 'dashed']]], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'px'] } });
   map.addLayer({ id: 'trail-dashed', type: 'line', source: 'camp', filter: ['all', trails, ['get', 'dashed']], layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'px'], 'line-dasharray': [3, 2] } });
+  addScentLayers(map);
+  addStreakLayer(map);
   map.addLayer({ id: 'walk-line', type: 'line', source: 'walk', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#f08a24', 'line-width': 4 } });
   map.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me', paint: { 'fill-color': ME_COLOR, 'fill-opacity': 0.15 } });
   map.addLayer({ id: 'me-accuracy-line', type: 'line', source: 'me', paint: { 'line-color': ME_COLOR, 'line-width': 1, 'line-opacity': 0.5 } });
@@ -261,6 +266,10 @@ export function MapTab(props: {
   // A spot held on the map for the next pin, and setting it.
   pinSpot: { lat: number; lng: number } | null;
   onPinSpot(spot: { lat: number; lng: number } | null): void;
+  // Wind and thermals from the stands, and whether they're showing.
+  picks: StandPicks;
+  wind: boolean;
+  onWind(on: boolean): void;
 }) {
   const { visible, data, fix } = props;
   const box = useRef<HTMLDivElement>(null);
@@ -449,6 +458,44 @@ export function MapTab(props: {
     (map.getSource('camp') as maplibregl.GeoJSONSource).setData(campFeatures(campMap));
   }, [ready, campMap]);
 
+  // Scent from the stands: every one's, or just the stand tapped.
+  const { picks, wind } = props;
+  const windStand = wind && picked ? (picks.rated.find((r) => r.stand.id === picked.id) ?? null) : null;
+  const scent = useMemo(() => {
+    const shown = !wind ? [] : windStand ? [windStand] : picks.rated;
+    return {
+      cones: shown.map((r) => ({ id: r.stand.id, rating: r.rating, cone: r.cone })),
+      thermals: shown.flatMap((r) => (r.thermal?.path ? [{ id: r.stand.id, phase: r.thermal.phase, ends: r.thermal.ends, pull: r.thermal.pull, points: r.thermal.path }] : [])),
+    };
+  }, [wind, picks.rated, windStand]);
+  const scentRef = useRef(scent);
+  scentRef.current = scent;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    (map.getSource('scent') as maplibregl.GeoJSONSource).setData(coneFeatures(scent.cones));
+    (map.getSource('thermal') as maplibregl.GeoJSONSource).setData(thermalFeatures(scent.thermals));
+  }, [ready, scent]);
+  // The drifting streaks run only while they can be seen, and slower than on
+  // the hub, to spare the battery.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !wind || !visible) return;
+    const stop = flowStreaks(map, () => scentRef.current, 66);
+    return () => {
+      stop();
+      (mapRef.current?.getSource('scent-arrows') as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY);
+    };
+  }, [ready, wind, visible]);
+
+  // Tapping a stand while the wind shows moves it up, clear of its card.
+  const windStandId = windStand?.stand.id;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !windStand) return;
+    map.easeTo({ center: [windStand.stand.lng, windStand.stand.lat], offset: [0, -map.getContainer().clientHeight * 0.2], duration: 500 });
+  }, [windStandId]);
+
   // Lines on or off, and how thick.
   useEffect(() => {
     const map = mapRef.current;
@@ -473,6 +520,7 @@ export function MapTab(props: {
       const small = !!p.type && SMALL_PINS.includes(p.type);
       const el = document.createElement('button');
       el.classList.add('fm-pin');
+      el.dataset.pin = p.id;
       if (p.mine) el.classList.add('mine');
       if (small) el.classList.add('small');
       el.style.setProperty('--pin', p.color);
@@ -507,6 +555,17 @@ export function MapTab(props: {
     }
     markers.current = list;
   }, [ready, campMap, data.stands, data.pins, data.handled, data.pinTypes, labelKey, pinSize, hiddenKey]);
+
+  // Stands take their rating's color while the wind shows.
+  useEffect(() => {
+    const ratings = new Map(wind ? picks.rated.map((r) => [r.stand.id, r.rating]) : []);
+    for (const m of markers.current) {
+      const el = m.getElement();
+      const rating = ratings.get(el.dataset.pin ?? '');
+      el.classList.toggle('rated', !!rating);
+      if (rating) el.style.setProperty('--rating', RATING_COLORS[rating]);
+    }
+  }, [wind, picks.rated, ready, campMap, data.stands, data.pins, data.handled, data.pinTypes, labelKey, pinSize, hiddenKey]);
 
   // The pin types on this map, for turning each on and off: stands and blinds first.
   const pinKinds = (() => {
@@ -739,9 +798,31 @@ export function MapTab(props: {
   const pickedInfo = picked && fix ? `${yards(metersBetween([fix.lng, fix.lat], [picked.lng, picked.lat]))} ${compassPointOf(bearingDeg(fix, picked))} of you` : null;
   const savedCount = Object.keys(data.offlineMaps ?? {}).length;
 
+  // The pin tapped: its own card, or above the wind bar while that shows.
+  const pickedCard = picked && !tool && !moving && (
+    <div className="fm-card">
+      <div>
+        <strong>{picked.name}</strong>
+        <span className="muted">
+          {picked.kind}
+          {pickedInfo ? ` · ${pickedInfo}` : ''}
+        </span>
+        {windStand && <StandVerdict r={windStand} when={picks.sit?.id === 'now' ? 'next 4 hours' : (picks.sit?.label ?? '')} />}
+      </div>
+      {!windStand && (
+        <button className="fm-move-button" onClick={() => startMove(picked)}>
+          Move
+        </button>
+      )}
+      <button className="fm-close" onClick={() => setPicked(null)} aria-label="Close">
+        <Icon name="close" size={18} />
+      </button>
+    </div>
+  );
+
   return (
     <div
-      className="field-map"
+      className={`field-map${wind ? ' wind-on' : ''}`}
       style={{ ...(visible ? {} : { display: 'none' }), '--pin-scale': PIN_SCALE[pinSize], '--label-scale': TEXT_SCALE[textSize] } as CSSProperties}
     >
       <div ref={box} className="field-map-canvas" onClick={() => setPicked(null)} />
@@ -759,9 +840,14 @@ export function MapTab(props: {
             </button>
           )}
         </div>
-        <button className="fm-chip active" onClick={() => setDisplay(true)}>
-          Labels
-        </button>
+        <div className="fm-chips">
+          <button className={`fm-chip${wind ? ' active' : ''}`} aria-pressed={wind} onClick={() => props.onWind(!wind)}>
+            Wind
+          </button>
+          <button className="fm-chip active" onClick={() => setDisplay(true)}>
+            Labels
+          </button>
+        </div>
         {pickedBase === 'lidar' && (
           <div className="fm-bases fm-sources" role="group" aria-label="How lidar is drawn">
             {LIDAR_CHOICES.map(([id, label]) => (
@@ -813,23 +899,7 @@ export function MapTab(props: {
         <div className="fm-note">{data.camp ? 'Property lines show here once a partner opens the hub with this version.' : 'Join your camp (Camp tab) to see property lines, sections and pins.'}</div>
       )}
 
-      {picked && !tool && !moving && (
-        <div className="fm-card">
-          <div>
-            <strong>{picked.name}</strong>
-            <span className="muted">
-              {picked.kind}
-              {pickedInfo ? ` · ${pickedInfo}` : ''}
-            </span>
-          </div>
-          <button className="fm-move-button" onClick={() => startMove(picked)}>
-            Move
-          </button>
-          <button className="fm-close" onClick={() => setPicked(null)} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-      )}
+      {!wind && pickedCard}
 
       {moving && (
         <>
@@ -874,6 +944,8 @@ export function MapTab(props: {
         </div>
       ) : (
         <div className="fm-bottom">
+          {wind && pickedCard}
+          {wind && <WindBar picks={picks} onClose={() => props.onWind(false)} />}
           {data.activeWalk && (
             <button className="fm-status" onClick={() => setTool('walk')}>
               <i /> {data.activeWalk.shape === 'area' ? 'Walking area' : 'Walking trail'} · {formatDistance(lineLengthM(data.activeWalk.points))} · tap to stop or see it

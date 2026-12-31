@@ -4,14 +4,15 @@
 // worked out on the hub, so phones don't need its Settings.
 import type { Position } from 'geojson';
 
-import { areaColor, markerStyle, propertyColor } from '@/lib/styles';
+import { areaColor, areaTypeInfo, markerStyle, propertyColor } from '@/lib/styles';
 import { trailStyle } from '@/lib/trails';
 import type { AreaGeometry, HubSettings, MapArea, MapMarker, MapTrail, Property, Section } from '@/types/models';
 
 export interface CampMap {
   properties: { id: string; name: string; color: string; boundary: AreaGeometry }[];
   sections: { id: string; name: string; geometry: AreaGeometry }[];
-  areas: { id: string; name: string; color: string; geometry: AreaGeometry }[];
+  // scent: deer bed or hide here, so scent drifting in is bad (missing from hubs before 0.17.18).
+  areas: { id: string; name: string; color: string; geometry: AreaGeometry; scent?: boolean }[];
   trails: { id: string; name: string; color: string; dashed: boolean; px: number; lines: Position[][] }[];
   pins: { id: string; name: string; type: string; color: string; lat: number; lng: number }[];
 }
@@ -28,7 +29,7 @@ export function buildCampMap(
   return {
     properties: live(data.properties).map((p) => ({ id: p.id, name: p.name, color: propertyColor(p, settings), boundary: p.boundary })),
     sections: live(data.sections).map((s) => ({ id: s.id, name: s.name, geometry: s.geometry })),
-    areas: live(data.areas).map((a) => ({ id: a.id, name: a.name, color: areaColor(a.type, settings), geometry: a.geometry })),
+    areas: live(data.areas).map((a) => ({ id: a.id, name: a.name, color: areaColor(a.type, settings), geometry: a.geometry, scent: areaTypeInfo(a.type, settings).scentSensitive })),
     trails: live(data.trails).map((t) => {
       const look = trailStyle(t, settings.trailStyles);
       return { id: t.id, name: t.name, color: look.color, dashed: look.pattern !== 'solid', px: look.px, lines: [t.line.coordinates, ...(t.branches ?? [])] };
@@ -40,6 +41,14 @@ export function buildCampMap(
 // Text for the camp document. Coordinates are kept to about 10 cm.
 export function packCampMap(map: CampMap): string {
   return JSON.stringify(map, (_key, value: unknown) => (typeof value === 'number' && !Number.isInteger(value) ? Math.round(value * 1e6) / 1e6 : value));
+}
+
+// A hub that hasn't updated sends areas without their scent mark. Keeps what
+// this phone already knew about them, so a warning isn't lost.
+export function keepScentMarks(fresh: CampMap, before: CampMap | null | undefined): CampMap {
+  if (!before || fresh.areas.every((a) => a.scent !== undefined)) return fresh;
+  const known = new Map(before.areas.map((a) => [a.id, a.scent]));
+  return { ...fresh, areas: fresh.areas.map((a) => (a.scent === undefined && known.get(a.id) !== undefined ? { ...a, scent: known.get(a.id) } : a)) };
 }
 
 export function unpackCampMap(text: string | null | undefined): CampMap | null {

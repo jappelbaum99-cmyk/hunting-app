@@ -2426,3 +2426,269 @@ polyline.where-path {
 .station-ranges button {
   flex: 1;
 }
+
+/* ---------- Hunt forecast: wind, thermals and stand picks ---------- */
+.fm-chips {
+  display: flex;
+  gap: 6px;
+}
+
+.fm-chips .fm-chip:not(.active) {
+  color: var(--text);
+}
+
+.fm-chips .fm-chip[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.fm-pin.rated i {
+  background: var(--rating);
+}
+
+.fm-wind {
+  position: relative;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(28, 19, 13, 0.92);
+  backdrop-filter: blur(10px);
+  font-size: 14px;
+  pointer-events: auto;
+}
+
+.fm-wind p {
+  margin: 0;
+}
+
+.fm-wind > p {
+  padding-right: 40px;
+}
+
+.fm-wind .fm-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.fm-wind .sf-time-row {
+  padding-right: 44px;
+}
+
+.fm-wind .field-warn {
+  margin-top: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.fm-bottom .fm-card {
+  position: static;
+  align-items: flex-start;
+  max-height: 34vh;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.sf-time {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sf-time-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sf-time-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 10px;
+}
+
+.sf-time-row strong {
+  min-width: 74px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-time input[type='range'] {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.sf-air {
+  margin: 0;
+  font-size: 14px;
+}
+
+.sf-arrow {
+  display: inline-grid;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.sf-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+
+.sf-group h3::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--rating);
+}
+
+.sf-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sf-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 12px;
+  border-left: 4px solid var(--rating);
+  text-align: left;
+  font-weight: 400;
+}
+
+.sf-name {
+  font-weight: 700;
+}
+
+.sf-why {
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.sf-at {
+  font-size: 13px;
+}
+
+.sf-strip {
+  position: relative;
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.sf-strip i:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.sf-strip i:last-of-type {
+  border-radius: 0 4px 4px 0;
+}
+
+.sf-strip i:only-of-type {
+  border-radius: 4px;
+}
+
+.sf-strip b {
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 14px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--dark-brown);
+}
+
+.sf-verdicts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sf-verdict,
+.sf-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sf-verdict.v-good {
+  background: rgba(52, 199, 89, 0.2);
+  color: #8ee6a6;
+}
+
+.sf-verdict.v-ok,
+.sf-verdict.v-pool,
+.sf-verdict.v-near,
+.sf-verdict.v-swirl {
+  background: rgba(255, 204, 0, 0.18);
+  color: #ffdc55;
+}
+
+.sf-verdict.v-bad {
+  background: rgba(255, 69, 58, 0.22);
+  color: #ff9a8f;
+}
+
+.sf-chip {
+  background: var(--rating);
+  color: #1c130d;
+}
+
+.sf-one {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.sf-one p {
+  margin: 0;
+}
+
+.sf-one summary {
+  padding: 6px 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.fm-card .sf-one {
+  margin-top: 6px;
+}
+
+/* Start a hunt: the stand GPS says you're at. */
+.stand-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stand-suggest p {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.stand-suggest-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stand-suggest-list small {
+  opacity: 0.75;
+  font-weight: 500;
+}
