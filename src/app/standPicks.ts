@@ -93,12 +93,14 @@ export function standPicks(input: StandPicksInput) {
   );
   const standRatings: Record<string, StandRating> | null =
     forecastOpen && ratingHour ? Object.fromEntries(ratedStands.map((r) => [r.stand.id, r.rating])) : null;
-  // Scent cones: the stand you clicked, plus any rating groups switched on in the forecast.
+  // Scent cones: just the stand you clicked while one is, else the rating groups switched on in the forecast.
   const selectedStand = selection?.kind === 'marker' ? hub.markers.find((m) => m.id === selection.id && isStand(m)) : undefined;
-  const coneStands = [
-    ...(forecastOpen ? ratedStands.filter((r) => coneGroups.includes(r.rating)) : []),
-    ...(selectedStand && ratingHour ? rateWithThermals([selectedStand]) : []),
-  ].filter((r, i, all) => all.findIndex((o) => o.stand.id === r.stand.id) === i);
+  const coneStands = selectedStand
+    ? // The forecast's own rating of it (for the whole hunt) when it has one, so its color matches the list.
+      ratedStands.filter((r) => forecastOpen && r.stand.id === selectedStand.id).concat(ratingHour ? rateWithThermals([selectedStand]) : []).slice(0, 1)
+    : forecastOpen
+      ? ratedStands.filter((r) => coneGroups.includes(r.rating))
+      : [];
 
   // Deer activity for each morning and evening sit, and how huntable each stand is in the picked one.
   const activity: Record<string, WindowScore> = {};

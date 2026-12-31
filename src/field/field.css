@@ -227,7 +227,7 @@ textarea {
   flex: 1;
 }
 
-.field-list.stands li {
+.field-list.stands > li {
   flex-direction: column;
   align-items: stretch;
 }
@@ -1180,34 +1180,7 @@ textarea {
   font-size: 14px;
 }
 
-/* Stands tab: moving a stand is behind a switch so it can't happen by accident. */
-.move-toggle {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 10px 0 14px;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.move-toggle.on {
-  border-color: #ff8a1f;
-  background: rgba(255, 138, 31, 0.1);
-}
-
-.move-toggle input {
-  width: 22px;
-  height: 22px;
-  margin-top: 2px;
-  accent-color: #ff8a1f;
-}
-
-.move-toggle > span {
-  display: grid;
-  gap: 2px;
-}
-
+/* Stands tab: moving a stand */
 .move-button {
   width: 100%;
   margin-top: 8px;
@@ -2224,12 +2197,6 @@ polyline.where-path {
   cursor: default;
 }
 
-/* Satellite's photo source, under the map choices. */
-.fm-bases.fm-sources button {
-  padding: 6px 12px;
-  font-size: 13px;
-}
-
 /* Map tab: the Drop pin button with a menu for Walk area and Soil test,
    bottom right where the thumb is. */
 .fm-add {
@@ -2444,6 +2411,31 @@ polyline.where-path {
 
 .fm-pin.rated i {
   background: var(--rating);
+}
+
+.fm-card {
+  align-items: flex-start;
+}
+
+.fm-card-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fm-move-button.plain {
+  background: var(--fill);
+  color: var(--text);
+}
+
+/* A stand is tapped with the wind showing: it stands out, the other pins step back. */
+.fm-pin.focused i {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+.fm-pin.faded > * {
+  opacity: 0.35;
 }
 
 .fm-wind {
@@ -2691,4 +2683,290 @@ polyline.where-path {
 .stand-suggest-list small {
   opacity: 0.75;
   font-weight: 500;
+}
+
+/* The picked map's kinds, dropped down from its button. */
+.fm-picker {
+  position: relative;
+  max-width: 100%;
+  pointer-events: auto;
+}
+
+.fm-caret {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-3px) rotate(45deg);
+}
+
+.fm-caret.open {
+  transform: translateY(1px) rotate(225deg);
+}
+
+.fm-kinds {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(28, 19, 13, 0.96);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
+.fm-kinds button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 9px;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.fm-kinds button.active {
+  color: var(--accent);
+}
+
+.fm-kinds button.active::after {
+  content: '✓';
+  float: right;
+}
+
+/* Stands tab: count and density, the closest stand, and each stand opened up */
+.stand-flag {
+  display: inline-flex;
+  flex: none;
+  color: #ff8f3f;
+}
+
+.stand-head .stand-flag {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.stand-count {
+  gap: 10px;
+}
+
+.density-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.density-rows li {
+  display: grid;
+}
+
+.density-rows .muted {
+  font-size: 13px;
+}
+
+.closest-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text);
+  text-align: left;
+}
+
+.closest-row > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.closest-row .muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.field-list.stands > li {
+  scroll-margin-top: 70px;
+}
+
+.stand-caret {
+  align-self: center;
+  color: var(--muted);
+  transition: transform 120ms ease;
+}
+
+.stand-caret.open {
+  transform: rotate(90deg);
+}
+
+.stand-body {
+  display: grid;
+  gap: 12px;
+}
+
+.stand-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stand-actions > * {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  text-decoration: none;
+}
+
+.stand-actions .active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.stand-move {
+  display: grid;
+  gap: 8px;
+}
+
+.stand-notes {
+  display: grid;
+  gap: 8px;
+}
+
+.stand-move .move-button {
+  margin-top: 0;
+}
+
+.stand-notes h4 {
+  margin: 0;
+}
+
+.stand-note-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stand-note-add button {
+  padding: 11px 8px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.stand-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+/* A stand on the map with something to do */
+.fm-pin-flag {
+  display: none;
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  margin-left: 2px;
+  color: #ff8f3f;
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+  line-height: 0;
+  pointer-events: none;
+}
+
+.fm-pin.flagged .fm-pin-flag {
+  display: block;
+}
+
+.fm-card-todo {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.fm-card-todo .icon-wrap,
+.fm-card-todo svg {
+  color: #ff8f3f;
+  vertical-align: -2px;
+}
+
+/* Hunt forecast: the stands' ratings fold away */
+.sf-stands > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 13px 12px;
+  border-radius: 12px;
+  background: var(--fill);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.sf-stands > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sf-stands > summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 4px auto;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.sf-stands[open] > summary::after {
+  margin-bottom: -4px;
+  transform: rotate(225deg);
+}
+
+.sf-stands[open] > summary {
+  margin-bottom: 10px;
+}
+
+.sf-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sf-counts > span::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--rating);
 }

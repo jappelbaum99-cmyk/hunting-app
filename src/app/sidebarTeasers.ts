@@ -5,7 +5,7 @@ import { suggestCrops } from '@/lib/foodPlots';
 import { useHubData } from '@/data/HubDataProvider';
 import { allHarvests } from '@/lib/harvests';
 import { useHubCamp } from '@/data/useHubCamp';
-import type { SchedulePlace } from '@/lib/schedules';
+import { schedulePlaces as placesWithWork } from '@/lib/schedules';
 import { isHuntingSpot, isPlotType } from '@/lib/featureTypes';
 import { acresOf, formatAcres } from '@/lib/geo';
 import { areaTypeInfo } from '@/lib/styles';
@@ -38,7 +38,7 @@ export function sidebarTeasers(hub: Hub, camp: Camp) {
     .join(' · ');
 
   // Scheduled work and dated plans still ahead, for the Action Board's Coming up list.
-  const schedulePlaces: SchedulePlace[] = [...hub.areas.map((a) => ({ ...a, kind: 'area' as const })), ...hub.sections.map((s) => ({ ...s, kind: 'section' as const }))];
+  const schedulePlaces = placesWithWork(hub);
   const comingUp = comingUpRows(schedulePlaces, hub.plans, hub.actionItems, hub.settings.scheduleOrder);
 
   // The Hunt Log card's one-liner: this season's hunts and harvests, and who's in the stand.

@@ -1,13 +1,13 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import {
-  appleMapsUrl,
   loadFieldData,
   PHONE_FILE_KIND,
   saveFieldData,
   shareJsonFile,
   STANDS_FILE_KIND,
   type FieldData,
+  type FieldStand,
   type PhoneFile,
   type StandsFile,
 } from '@/field/fieldData';
@@ -18,8 +18,9 @@ import { takeJoinCode } from '@/lib/site';
 import { QrScanner } from '@/field/QrScanner';
 import { pinTypeInfo } from '@/lib/featureTypes';
 import type { IconName } from '@/lib/icons';
-import { daySummary, HUNT_AUTO_END_MS, huntsByDay, isLive, otherAnimals, standStats, type StandStats } from '@/lib/huntStats';
+import { daySummary, HUNT_AUTO_END_MS, huntsByDay, isLive } from '@/lib/huntStats';
 import { NotesTab } from '@/field/NotesTab';
+import { StandsTab, type StandOnMap } from '@/field/StandsTab';
 import { CampInvite } from '@/field/CampInvite';
 import { SoilTab } from '@/field/SoilTab';
 import { StationCard, stationFresh } from '@/field/StationCard';
@@ -125,8 +126,8 @@ export function FieldApp() {
   useEffect(() => {
     if (tab === 'map') setMapOpened(true);
   }, [tab]);
-  // Moving stands is off each time the page opens, so a stand can't be moved by a stray tap.
-  const [movingStands, setMovingStands] = useState(false);
+  // The stand the map was last asked to show, from the Stands tab.
+  const [openStand, setOpenStand] = useState<{ stand: FieldStand; how: StandOnMap; n: number } | null>(null);
   const [message, setMessage] = useState<string | null>(() => {
     if (!JOIN_CODE || !data.camp) return JOIN_CODE ? 'Enter your name to join the camp.' : null;
     return sameCode(JOIN_CODE, data.camp.code)
@@ -141,8 +142,9 @@ export function FieldApp() {
     return () => clearTimeout(t);
   }, [message]);
 
-  // GPS runs on the Map, Hunt and Notes tabs, while moving stands, and the whole time a walk is recorded.
-  const gps = useGps(tab === 'map' || tab === 'hunt' || tab === 'notes' || (tab === 'stands' && movingStands) || data.activeWalk !== null);
+  // GPS runs on the Map, Hunt, Stands and Notes tabs, and the whole time a walk is recorded.
+  const gpsTab = tab === 'map' || tab === 'hunt' || tab === 'stands' || tab === 'notes';
+  const gps = useGps(gpsTab || data.activeWalk !== null);
   const sync = useCampSync(data, setData);
 
   // While walking, add a point every ~8 m, skipping fixes rougher than 30 m.
@@ -182,7 +184,24 @@ export function FieldApp() {
 
   // Stand picks: wind and thermals for every stand, worked out on the phone.
   const [windOn, setWindOn] = useState(false);
-  const picks = useStandPicks(data, gps.fix, { picks: tab === 'stands' || (tab === 'map' && windOn), now: tab === 'hunt' && !active });
+  const picks = useStandPicks(data, gps.fix, { picks: (tab === 'hunt' && !active) || (tab === 'map' && windOn), now: tab === 'hunt' && !active });
+
+  // Sends where the phone is as a stand's new spot. The hub moves it once
+  // someone there says OK; a second one before then replaces the first.
+  const moveStandHere = (s: FieldStand) => {
+    if (!fix) return;
+    const { lat, lng } = fix;
+    const accuracyM = Math.round(fix.accuracyM);
+    const yd = Math.round(metersBetween([s.lng, s.lat], [lng, lat]) * 1.09361);
+    if (!window.confirm(`Send your spot as the new location for ${s.name}? That's ${yd} yd from where it is now. The hub moves it once someone there says OK.`)) return;
+    setData((d) => {
+      const pending = d.pins.find((p) => p.moveStandId === s.id && !p.deletedAt && !d.handled[p.id]);
+      if (pending) return { ...d, pins: d.pins.map((p) => (p.id === pending.id ? { ...p, lat, lng, accuracyM, updatedAt: new Date().toISOString() } : p)) };
+      const type = d.map?.pins.find((p) => p.id === s.id)?.type ?? 'stand';
+      return { ...d, pins: [record({ lat, lng, accuracyM, type, note: `New spot for ${s.name}`, status: 'new' as const, markerId: null, moveStandId: s.id, loggedBy }), ...d.pins] };
+    });
+    setMessage(`New spot for ${s.name} saved (±${accuracyM} m).${data.camp ? ' It goes to the hub as soon as you have signal.' : ''}`);
+  };
 
   // The camp's own weather station, if a hub is connected to one.
   const [weatherDays, setWeatherDays] = useState(1);
@@ -295,7 +314,7 @@ export function FieldApp() {
         <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" />
         <h1>Fenceline</h1>
         <span className={`gps-badge${gps.fix ? ' ok' : ''}`}>
-          {gps.fix ? `GPS ±${Math.round(gps.fix.accuracyM)} m` : tab === 'map' || tab === 'hunt' || tab === 'notes' ? 'Finding GPS…' : 'GPS off'}
+          {gps.fix ? `GPS ±${Math.round(gps.fix.accuracyM)} m` : gpsTab ? 'Finding GPS…' : 'GPS off'}
         </span>
       </header>
 
@@ -341,6 +360,17 @@ export function FieldApp() {
             }}
             campHunts={campHunts}
             rated={picks.now}
+            forecast={
+              data.stands.length > 0 && (
+                <StandForecastCard
+                  picks={picks}
+                  onMap={() => {
+                    setWindOn(true);
+                    setTab('map');
+                  }}
+                />
+              )
+            }
             gpsError={gps.error}
             onChange={saveReport}
             onEnd={(report) => {
@@ -350,24 +380,19 @@ export function FieldApp() {
             }}
           />
         )}
-        {tab === 'stands' && data.stands.length > 0 && (
-          <StandForecastCard
-            picks={picks}
-            onMap={() => {
-              setWindOn(true);
-              setTab('map');
-            }}
-          />
-        )}
         {tab === 'stands' && (
           <StandsTab
             data={data}
             reports={[...data.reports, ...campHunts]}
-            moving={movingStands}
-            onMoving={setMovingStands}
             fix={gps.fix}
             gpsError={gps.error}
-            onMove={(pin) => setData((d) => ({ ...d, pins: [{ ...pin, loggedBy }, ...d.pins] }))}
+            onMap={(stand, how) => {
+              setWindOn(how === 'wind');
+              setOpenStand((o) => ({ stand, how, n: (o?.n ?? 0) + 1 }));
+              setTab('map');
+            }}
+            onMoveHere={moveStandHere}
+            onNote={(note) => setData((d) => ({ ...d, notes: [note, ...d.notes] }))}
             onMessage={setMessage}
           />
         )}
@@ -399,6 +424,7 @@ export function FieldApp() {
                 picks={picks}
                 wind={windOn}
                 onWind={setWindOn}
+                openStand={openStand}
               />
             </Suspense>
           </MapFallback>
@@ -585,6 +611,8 @@ function HuntTab(props: {
   campHunts: HuntReport[];
   // Each stand's rating right now, for the one picked.
   rated: FieldRated[];
+  // The hunt forecast, right under Start a hunt.
+  forecast: ReactNode;
   gpsError: string | null;
   onStart(standId: string | null, spot: HuntSpot | null): void;
   onChange(report: HuntReport): void;
@@ -715,6 +743,8 @@ function HuntTab(props: {
           {newSpot ? "I'm hunting here" : standId ? "I'm in the stand" : "I'm hunting (no stand)"}
         </button>
       </section>
+
+      {props.forecast}
 
       {live.length > 0 && (
         <section className="field-card">
@@ -1106,171 +1136,6 @@ function QuickLog(props: {
         {props.doneLabel}
       </button>
     </section>
-  );
-}
-
-// Each stand with its Apple Maps button, plus what hunting it has produced.
-function StandsTab({
-  data,
-  reports,
-  moving,
-  onMoving,
-  fix,
-  gpsError,
-  onMove,
-  onMessage,
-}: {
-  data: FieldData;
-  reports: HuntReport[];
-  moving: boolean;
-  onMoving(on: boolean): void;
-  fix: Fix | null;
-  gpsError: string | null;
-  onMove(pin: FieldPin): void;
-  onMessage(m: string): void;
-}) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const fresh = fix && Date.now() - fix.at < 60_000 ? fix : null;
-  // A new spot sent for a stand that the hub hasn't moved or turned down yet.
-  const pendingMove = (standId: string) => data.pins.find((p) => p.moveStandId === standId && !p.deletedAt && !data.handled[p.id]) ?? null;
-  const moveHere = (s: FieldData['stands'][number]) => {
-    if (!fresh) return;
-    const yards = Math.round(metersBetween([s.lng, s.lat], [fresh.lng, fresh.lat]) * 1.09361);
-    if (!window.confirm(`Send your spot as the new location for ${s.name}? That's ${yards} yd from where it is now. The hub moves it once someone there says OK.`)) return;
-    onMove(
-      record({
-        lat: fresh.lat,
-        lng: fresh.lng,
-        accuracyM: Math.round(fresh.accuracyM),
-        type: 'stand',
-        note: `New spot for ${s.name}`,
-        status: 'new' as const,
-        markerId: null,
-        moveStandId: s.id,
-      }),
-    );
-    onMessage(`New spot for ${s.name} saved (±${Math.round(fresh.accuracyM)} m).${data.camp ? ' It goes to the hub as soon as you have signal.' : ''}`);
-  };
-  if (data.stands.length === 0) {
-    return (
-      <section className="field-card">
-        <h2>Your stands</h2>
-        <p className="field-hint">
-          {data.camp ? 'No stands yet. They show up here once the hub turns on camp sync.' : 'No stands yet. Join your camp on the Camp tab and they show up here.'}
-        </p>
-      </section>
-    );
-  }
-  return (
-    <section className="field-card">
-      <h2>Your stands</h2>
-      <p className="field-hint">Apple Maps uses your downloaded offline maps to guide you in with no signal.</p>
-      <label className={`move-toggle${moving ? ' on' : ''}`}>
-        <input type="checkbox" checked={moving} onChange={(e) => onMoving(e.target.checked)} />
-        <span>
-          <strong>Move stands</strong>
-          <span className="field-hint">
-            {moving
-              ? fresh
-                ? `Stand at the stand's new spot, then tap its button. GPS ±${Math.round(fresh.accuracyM)} m.`
-                : (gpsError ?? 'Finding your location…')
-              : 'Turn on to send a new location for a stand you moved.'}
-          </span>
-        </span>
-      </label>
-      <ul className="field-list stands">
-        {data.stands.map((s) => {
-          const standReports = reports.filter((r) => r.standId === s.id);
-          const stats = standStats(standReports);
-          const open = openId === s.id;
-          return (
-            <li key={s.id}>
-              <div className="stand-top">
-                <button className="stand-head" onClick={() => setOpenId(open ? null : s.id)} aria-expanded={open}>
-                  <span>
-                    <strong>{s.name}</strong>
-                    {s.place && <span className="stand-place"> · {s.place}</span>}
-                    {s.goodWinds.length > 0 && <span className="muted"> · good on {s.goodWinds.join(' ')}</span>}
-                  </span>
-                  <span className="muted">
-                    {stats.hunts === 0
-                      ? 'No hunts yet'
-                      : `${stats.hunts} hunt${stats.hunts === 1 ? '' : 's'} · ${stats.deer} deer${stats.mainHeading ? ` · mostly ${stats.mainHeading}` : ''}`}
-                  </span>
-                </button>
-                <a className="maps-button" href={appleMapsUrl(s)} aria-label={`Open ${s.name} in Apple Maps`}>
-                  <Icon name="pin" size={14} /> Maps
-                </a>
-              </div>
-              {open && stats.hunts > 0 && <FieldStandHistory stats={stats} reports={standReports} />}
-              {pendingMove(s.id) && <p className="field-hint move-pending">New spot saved. The hub moves the stand once someone there says OK.</p>}
-              {moving && (
-                <button className="move-button" disabled={!fresh} onClick={() => moveHere(s)}>
-                  Stand moved? Use my spot as its new location
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function FieldStandHistory({ stats, reports }: { stats: StandStats; reports: HuntReport[] }) {
-  const most = Math.max(1, ...stats.headings.map((h) => h.count));
-  const other = otherAnimals(reports);
-  return (
-    <div className="stand-history">
-      <div className="stat-tiles">
-        <div>
-          <strong>{stats.hunts}</strong>
-          <span>hunts</span>
-        </div>
-        <div>
-          <strong>{stats.deer}</strong>
-          <span>deer</span>
-        </div>
-        <div>
-          <strong>{stats.hunts ? (stats.deer / stats.hunts).toFixed(1) : '–'}</strong>
-          <span>per hunt</span>
-        </div>
-      </div>
-      {stats.byKind.length > 0 && (
-        <p className="kind-totals">
-          {stats.byKind
-            .filter((k) => DEER_KINDS[k.kind].deer)
-            .map((k) => sightingLabel({ kind: k.kind, count: k.count, notes: null }))
-            .join(' · ')}
-          {other && ` · ${other}`}
-        </p>
-      )}
-      {stats.headings.some((h) => h.count > 0) && (
-        <>
-          <h4>Which way deer travel</h4>
-          <ul className="heading-bars">
-            {stats.headings.map((h) => (
-              <li key={h.point}>
-                <span className="heading-label">
-                  <span style={{ display: 'inline-grid', transform: `rotate(${h.deg}deg)` }}>
-                    <Icon name="arrow" size={12} />
-                  </span>{' '}
-                  {h.point}
-                </span>
-                <span className="heading-track">{h.count > 0 && <span className="heading-bar" style={{ width: `${(h.count / most) * 100}%` }} />}</span>
-                <span className="heading-count">{h.count || ''}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {(stats.morning.hunts > 0 || stats.evening.hunts > 0) && (
-        <p className="field-hint">
-          {stats.morning.hunts > 0 && `Mornings: ${(stats.morning.deer / stats.morning.hunts).toFixed(1)} deer a hunt. `}
-          {stats.evening.hunts > 0 && `Evenings: ${(stats.evening.deer / stats.evening.hunts).toFixed(1)} deer a hunt.`}
-        </p>
-      )}
-    </div>
   );
 }
 

@@ -4,19 +4,22 @@ import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { BOARD_LISTS, BOARD_STATUSES, NOTE_KINDS } from '@/lib/actionBoard';
 import { todayDate } from '@/lib/plotLog';
-import { isOverdue } from '@/lib/schedules';
+import { isOverdue, PLACE_WORDS } from '@/lib/schedules';
+import { cardStandId } from '@/lib/standCards';
 import type { ActionItem, BoardFold, BoardStatus, NoteKind } from '@/types/models';
 
 interface ActionBoardPanelProps {
   items: ActionItem[];
-  onAdd(kind: NoteKind, text: string): void;
+  // Stands a card can be for, by name.
+  stands: { id: string; name: string }[];
+  onAdd(kind: NoteKind, text: string, standId: string | null): void;
   onChange(item: ActionItem): void;
   onDelete(id: string): void;
   onShow(item: ActionItem): void;
   // Adds a stand at the card's spot.
   onMakeStand(item: ActionItem): void;
   onOpenStand(id: string): void;
-  // Opens the area or section a scheduled card belongs to.
+  // Opens the area, section or stand a scheduled card belongs to.
   onOpenPlace(item: ActionItem): void;
   // Scheduled work still ahead (ComingUpList), shown between To do and Ideas.
   comingUp: ReactNode;
@@ -36,6 +39,7 @@ const KINDS = Object.keys(NOTE_KINDS) as NoteKind[];
 export function ActionBoardPanel(props: ActionBoardPanelProps) {
   const [kind, setKind] = useState<NoteKind>('work');
   const [text, setText] = useState('');
+  const [standId, setStandId] = useState('');
   const newestFirst = [...props.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const done = newestFirst.filter((i) => i.status === 'done');
   const today = todayDate();
@@ -43,8 +47,9 @@ export function ActionBoardPanel(props: ActionBoardPanelProps) {
 
   const add = () => {
     if (!text.trim()) return;
-    props.onAdd(kind, text.trim());
+    props.onAdd(kind, text.trim(), standId || null);
     setText('');
+    setStandId('');
   };
 
   // Each list folds open or shut from its heading; the header button does them all.
@@ -104,6 +109,7 @@ export function ActionBoardPanel(props: ActionBoardPanelProps) {
             ))}
           </select>
           <textarea rows={2} placeholder="Add an idea or something to do" value={text} onChange={(e) => setText(e.target.value)} aria-label="New card" />
+          <StandSelect stands={props.stands} value={standId} onChange={(id) => setStandId(id ?? '')} />
           <button className="primary" disabled={!text.trim()} onClick={add}>
             Add to board
           </button>
@@ -125,11 +131,28 @@ export function ActionBoardPanel(props: ActionBoardPanelProps) {
   );
 }
 
+// Which stand a card is for.
+function StandSelect({ stands, value, onChange }: { stands: { id: string; name: string }[]; value: string; onChange(id: string | null): void }) {
+  if (stands.length === 0) return null;
+  return (
+    <select value={stands.some((s) => s.id === value) ? value : ''} onChange={(e) => onChange(e.target.value || null)} aria-label="For which stand">
+      <option value="">Not for one stand</option>
+      {stands.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function BoardCardRow({ item, ...props }: ActionBoardPanelProps & { item: ActionItem }) {
   const [editing, setEditing] = useState<string | null>(null);
   const hasSpot = item.lat !== null && item.lng !== null;
   const overdue = item.schedule && item.status !== 'done' && isOverdue(item.schedule.dueEnd, todayDate());
-  const canMakeStand = item.kind === 'stand' && hasSpot && !item.markerId;
+  const standId = cardStandId(item);
+  const stand = props.stands.find((s) => s.id === standId);
+  const canMakeStand = item.kind === 'stand' && hasSpot && !item.markerId && !stand;
   const byline = [item.loggedBy, new Date(item.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })].filter(Boolean).join(' · ');
 
   return (
@@ -157,6 +180,7 @@ function BoardCardRow({ item, ...props }: ActionBoardPanelProps & { item: Action
       ) : (
         <div className="board-edit">
           <textarea rows={3} value={editing} onChange={(e) => setEditing(e.target.value)} aria-label="Card text" autoFocus />
+          {!item.schedule && <StandSelect stands={props.stands} value={item.standId ?? ''} onChange={(id) => props.onChange({ ...item, standId: id })} />}
           <div className="board-actions">
             <button
               className="primary"
@@ -171,6 +195,12 @@ function BoardCardRow({ item, ...props }: ActionBoardPanelProps & { item: Action
             <button onClick={() => setEditing(null)}>Cancel</button>
           </div>
         </div>
+      )}
+
+      {stand && (
+        <button className="board-stand" title="Open this stand" onClick={() => props.onOpenStand(stand.id)}>
+          <Icon name="stand" size={14} /> {stand.name}
+        </button>
       )}
 
       {item.schedule && (
@@ -189,7 +219,7 @@ function BoardCardRow({ item, ...props }: ActionBoardPanelProps & { item: Action
 
       {(hasSpot || item.markerId || item.schedule) && (
         <div className="board-actions">
-          {item.schedule && <button onClick={() => props.onOpenPlace(item)}>Open {item.schedule.placeKind}</button>}
+          {item.schedule && !stand && <button onClick={() => props.onOpenPlace(item)}>Open {PLACE_WORDS[item.schedule.placeKind]}</button>}
           {hasSpot && <button onClick={() => props.onShow(item)}>Show on map</button>}
           {canMakeStand && <button onClick={() => props.onMakeStand(item)}>Make a stand</button>}
           {item.markerId && <button onClick={() => props.onOpenStand(item.markerId as string)}>Open stand</button>}

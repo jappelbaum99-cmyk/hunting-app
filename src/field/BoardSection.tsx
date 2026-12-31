@@ -1,8 +1,20 @@
+import { Icon } from '@/components/Icon';
 import type { FieldData } from '@/field/fieldData';
 import { checkOffNote, NOTE_KINDS, type BoardCard } from '@/lib/actionBoard';
 import { todayDate } from '@/lib/plotLog';
 import { isOverdue } from '@/lib/schedules';
 import type { FieldNote } from '@/types/models';
+
+// The stand a card or note is for.
+export function StandTag({ data, standId }: { data: FieldData; standId?: string | null }) {
+  const stand = standId ? data.stands.find((s) => s.id === standId) : undefined;
+  if (!stand) return null;
+  return (
+    <span className="stand-tag">
+      <Icon name="stand" size={14} /> {stand.name}
+    </span>
+  );
+}
 
 // The camp's Action Board, as the hub last published it: To do, Coming up,
 // Ideas and recent Done. Anyone in camp can check a card off; that goes to the
@@ -42,6 +54,7 @@ export function BoardSection(props: { data: FieldData; onCheckOff(note: FieldNot
         <div className="note-text">
           <strong>{NOTE_KINDS[card.kind]}</strong>
           <span>{card.text}</span>
+          <StandTag data={data} standId={card.standId} />
           {card.due && <span className={overdue ? 'note-overdue' : 'field-hint'}>{`${overdue ? 'Overdue' : 'Due'}: ${card.due.label}`}</span>}
           <span className="field-hint">{byline}</span>
         </div>

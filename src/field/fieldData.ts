@@ -25,6 +25,8 @@ export type MapSize = 'smaller' | 'small' | 'medium' | 'large';
 
 export type PhoneLidarStyle = 'stretch' | 'shade' | 'relief';
 
+export type MapGroup = 'pins' | 'land' | 'trails' | 'names';
+
 export interface FieldData {
   pins: FieldPin[];
   reports: HuntReport[];
@@ -76,6 +78,8 @@ export interface FieldData {
     pinSize?: MapSize;
     lineSize?: MapSize;
     textSize?: MapSize;
+    // Whole groups hidden with the quick switches, over the top of the choices here.
+    groupsOff?: MapGroup[];
     // Pin types turned off on the map (rubs, scrapes...), by type id.
     hiddenPins?: string[];
   };

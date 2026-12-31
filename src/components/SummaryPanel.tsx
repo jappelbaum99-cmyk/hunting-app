@@ -8,7 +8,7 @@ import { daySummary, deerCount, huntsByDay, huntSeason, isLive, otherAnimals } f
 import { entryTitle, formatPlotDate, plotEntries, todayDate } from '@/lib/plotLog';
 import { allHarvests, harvestCounts, harvestDetail, harvestTitle } from '@/lib/harvests';
 import { huntPlaceName, sightingSummary } from '@/lib/reports';
-import { cadenceLabel, comingUp, isOverdue, scheduleTitle } from '@/lib/schedules';
+import { cadenceLabel, comingUp, isOverdue, schedulePlaces, scheduleTitle } from '@/lib/schedules';
 import { areaTypeInfo } from '@/lib/styles';
 import { formatDistance, TRAIL_KINDS, trailLengthM, trailTypeStyle } from '@/lib/trails';
 import type { CameraPhoto, HubSettings, HuntReport, MapArea, MapMarker, MapTrail, Property, Section, TrailKind } from '@/types/models';
@@ -68,10 +68,7 @@ export function SummaryPanel(props: SummaryPanelProps) {
 
   // Scheduled work over the next couple of years.
   const today = todayDate();
-  const upcoming = comingUp(
-    [...areas.map((a) => ({ ...a, kind: 'area' as const })), ...sections.map((s) => ({ ...s, kind: 'section' as const }))],
-    today,
-  );
+  const upcoming = comingUp(schedulePlaces({ areas, sections, markers }), today);
 
   // Hunting locations and pins
   const custom = props.settings.customPinTypes;
@@ -249,7 +246,7 @@ export function SummaryPanel(props: SummaryPanelProps) {
             {upcoming.map(({ place, schedule, due }) => (
               <li key={schedule.id}>
                 <div className="plot-summary-text">
-                  <button className="link-button" onClick={() => (place.kind === 'area' ? props.onPickArea(place.id) : props.onPickSection(place.id))}>
+                  <button className="link-button" onClick={() => (place.kind === 'area' ? props.onPickArea : place.kind === 'section' ? props.onPickSection : props.onPickStand)(place.id)}>
                     {scheduleTitle(schedule)}: {place.name}
                   </button>
                   <span className="muted">{cadenceLabel(schedule)}</span>

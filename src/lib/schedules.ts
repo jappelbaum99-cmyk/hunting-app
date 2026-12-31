@@ -1,7 +1,7 @@
-// Work that repeats on an area or section, like a burn every 3 years in Feb-Mar.
+// Work that repeats on an area, section or stand, like a burn every 3 years in Feb-Mar.
 // A schedule works out when it's next due and puts a To do card on the Action
 // Board ahead of that; marking the card done starts the next cycle.
-import type { ActionItem, PlotAction, PlotEntry, ScheduleWork, WorkSchedule } from '@/types/models';
+import type { ActionItem, MapArea, MapMarker, PlotAction, PlotEntry, ScheduleWork, Section, WorkSchedule } from '@/types/models';
 
 export const SCHEDULE_WORK: Record<ScheduleWork, { label: string; start: number; end: number; plotAction: PlotAction }> = {
   burn: { label: 'Burn', start: 2, end: 3, plotAction: 'other' },
@@ -84,11 +84,24 @@ export function nextDue(s: WorkSchedule, today: string): NextDue {
 export const isOverdue = (end: string, today: string) => today > end;
 
 export interface SchedulePlace {
-  kind: 'area' | 'section';
+  // 'marker' is a stand, with its yearly maintenance.
+  kind: 'area' | 'section' | 'marker';
   id: string;
   name: string;
   propertyId: string | null;
   schedules?: WorkSchedule[];
+}
+
+// What a place is called on screen.
+export const PLACE_WORDS: Record<SchedulePlace['kind'], string> = { area: 'area', section: 'section', marker: 'stand' };
+
+// Everywhere work can be scheduled.
+export function schedulePlaces(data: { areas: MapArea[]; sections: Section[]; markers: MapMarker[] }): SchedulePlace[] {
+  return [
+    ...data.areas.map((a) => ({ ...a, kind: 'area' as const })),
+    ...data.sections.map((s) => ({ ...s, kind: 'section' as const })),
+    ...data.markers.filter((m) => m.schedules?.length).map((m) => ({ ...m, kind: 'marker' as const })),
+  ];
 }
 
 export const liveSchedules = (place: { schedules?: WorkSchedule[] }) => (place.schedules ?? []).filter((s) => !s.deletedAt);
@@ -118,6 +131,7 @@ export function dueCards(places: SchedulePlace[], items: ActionItem[], leadDays:
         propertyId: place.propertyId,
         source: 'hub',
         markerId: null,
+        standId: place.kind === 'marker' ? place.id : null,
         schedule: { id: s.id, placeKind: place.kind, placeId: place.id, season: due.season, dueLabel: due.label, dueEnd: due.end, lastDoneBefore: null, handledBefore: null },
       });
     }

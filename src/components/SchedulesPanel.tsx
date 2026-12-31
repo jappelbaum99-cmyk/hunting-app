@@ -5,7 +5,7 @@ import { Icon } from '@/components/Icon';
 import { ScheduleForm } from '@/components/ScheduleForm';
 import { PLAN_STATUSES } from '@/lib/plans';
 import { todayDate } from '@/lib/plotLog';
-import { isOverdue, nextDue, type SchedulePlace } from '@/lib/schedules';
+import { isOverdue, nextDue, PLACE_WORDS, type SchedulePlace } from '@/lib/schedules';
 import { moveKey, orderRows, upcomingRows, type PlanRow, type UpcomingRow } from '@/lib/upcoming';
 import type { ActionItem, Plan, PlanStatus, WorkSchedule } from '@/types/models';
 
@@ -61,7 +61,7 @@ export function ComingUpList(props: ComingUpProps) {
   return (
     <>
       {rows.length === 0 ? (
-        <p className="hint">Nothing scheduled. Add a schedule on an area or section (burn every 3 years, plant every fall), or give a section's plan a date.</p>
+        <p className="hint">Nothing scheduled. Add a schedule on an area or section (burn every 3 years, plant every fall), yearly maintenance on a stand, or give a section's plan a date.</p>
       ) : (
         <>
           <div className="schedules-tools">
@@ -133,6 +133,7 @@ export function ComingUpList(props: ComingUpProps) {
                     row.type === 'schedule' ? (
                       <ScheduleForm
                         schedule={row.schedule}
+                        stand={row.place.kind === 'marker'}
                         onSave={(saved) => {
                           props.onSaveSchedules(row.place, (row.place.schedules ?? []).map((s) => (s.id === saved.id ? saved : s)));
                           setEditing(null);
@@ -152,7 +153,7 @@ export function ComingUpList(props: ComingUpProps) {
                   ) : (
                     <div className="board-actions">
                       <button onClick={() => setEditing(row.key)}>Edit</button>
-                      <button onClick={() => props.onOpenPlace(row.place)}>Open {row.place.kind}</button>
+                      <button onClick={() => props.onOpenPlace(row.place)}>Open {PLACE_WORDS[row.place.kind]}</button>
                     </div>
                   )}
                 </li>

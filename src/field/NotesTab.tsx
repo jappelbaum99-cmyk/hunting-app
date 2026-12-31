@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { Icon } from '@/components/Icon';
-import { BoardSection } from '@/field/BoardSection';
+import { BoardSection, StandTag } from '@/field/BoardSection';
 import type { FieldData } from '@/field/fieldData';
 import { SentBadge, type SentStatus } from '@/field/SentTools';
 import { NOTE_KINDS } from '@/lib/actionBoard';
@@ -37,6 +37,8 @@ export function NotesTab(props: {
   const [text, setText] = useState('');
   const [useSpot, setUseSpot] = useState(true);
   const [areaId, setAreaId] = useState('');
+  // The stand the note is about ('' is none).
+  const [standId, setStandId] = useState('');
   const [action, setAction] = useState<PlotAction>('planted');
   const [what, setWhat] = useState('');
   const [date, setDate] = useState(todayDate);
@@ -46,12 +48,14 @@ export function NotesTab(props: {
 
   const onPlot = pick === 'plot';
   const plots = [...data.plots].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const stand = onPlot ? null : (data.stands.find((s) => s.id === standId) ?? null);
   const plot = plots.find((p) => p.id === areaId) ?? (plots.length === 1 ? plots[0] : null);
   const ready = onPlot ? plot !== null && date !== '' && (action !== 'planted' || what.trim() !== '') : text.trim() !== '';
 
   const clearForm = () => {
     setText('');
     setWhat('');
+    setStandId('');
     setEditingId(null);
   };
 
@@ -59,6 +63,7 @@ export function NotesTab(props: {
   const startEdit = (note: FieldNote) => {
     setEditingId(note.id);
     setText(note.text);
+    setStandId(note.standId ?? '');
     if (note.plot) {
       setPick('plot');
       setAreaId(note.plot.areaId);
@@ -86,14 +91,16 @@ export function NotesTab(props: {
         updatedAt: at,
         kind: onPlot ? 'work' : pick,
         text: text.trim(),
-        // Keeps the spot it was saved at.
+        // Keeps the spot it was saved at, unless it's now about another stand.
+        ...(stand && stand.id !== editing.standId ? { lat: stand.lat, lng: stand.lng } : {}),
+        standId: stand?.id ?? null,
         plot: onPlot && plot ? { areaId: plot.id, action, what: action === 'planted' ? what.trim() : null, date } : null,
       });
       clearForm();
       props.onMessage(data.camp ? 'Note changed. The new version goes to camp as soon as you have signal.' : 'Note changed on this phone.');
       return;
     }
-    const spot = useSpot && fix ? { lat: fix.lat, lng: fix.lng } : { lat: null, lng: null };
+    const spot = stand ? { lat: stand.lat, lng: stand.lng } : useSpot && fix ? { lat: fix.lat, lng: fix.lng } : { lat: null, lng: null };
     props.onAdd({
       id: crypto.randomUUID(),
       createdAt: at,
@@ -102,6 +109,7 @@ export function NotesTab(props: {
       kind: onPlot ? 'work' : pick,
       text: text.trim(),
       ...spot,
+      standId: stand?.id ?? null,
       loggedBy: data.camp?.hunter ?? null,
       plot: onPlot && plot ? { areaId: plot.id, action, what: action === 'planted' ? what.trim() : null, date } : null,
     });
@@ -169,7 +177,18 @@ export function NotesTab(props: {
           aria-label="Note"
         />
 
-        {!onPlot && !editingId && (
+        {!onPlot && data.stands.length > 0 && (
+          <select className="note-input" value={stand?.id ?? ''} onChange={(e) => setStandId(e.target.value)} aria-label="For which stand">
+            <option value="">Not for one stand</option>
+            {data.stands.map((s) => (
+              <option key={s.id} value={s.id}>
+                For {s.name}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {!onPlot && !editingId && !stand && (
           <label className="note-check">
             <input type="checkbox" checked={useSpot} onChange={(e) => setUseSpot(e.target.checked)} />
             <span>{fix ? `Mark this spot (GPS ±${Math.round(fix.accuracyM)} m)` : props.gpsError ? 'Mark this spot (GPS is off)' : 'Mark this spot (finding GPS…)'}</span>
@@ -195,6 +214,7 @@ export function NotesTab(props: {
                 <div className="note-text">
                   <strong>{note.plot ? `${PLOT_ACTIONS[note.plot.action]}${note.plot.what ? ` ${note.plot.what}` : ''}` : NOTE_KINDS[note.kind]}</strong>
                   {note.text && <span>{note.text}</span>}
+                  <StandTag data={data} standId={note.standId} />
                   <SentBadge status={props.status(note)} />
                 </div>
                 {!note.done && (

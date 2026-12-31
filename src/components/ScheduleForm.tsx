@@ -8,12 +8,13 @@ const CADENCES = [1, 2, 3, 5];
 const WORKS = Object.keys(SCHEDULE_WORK) as ScheduleWork[];
 
 // Adds a schedule (schedule is null) or changes one.
-export function ScheduleForm({ schedule, onSave, onCancel }: { schedule: WorkSchedule | null; onSave(saved: WorkSchedule): void; onCancel(): void }) {
-  const [work, setWork] = useState<ScheduleWork>(schedule?.work ?? 'burn');
+export function ScheduleForm({ schedule, stand = false, onSave, onCancel }: { schedule: WorkSchedule | null; stand?: boolean; onSave(saved: WorkSchedule): void; onCancel(): void }) {
+  // Stand maintenance is always named by hand; August is when most of it gets done.
+  const [work, setWork] = useState<ScheduleWork>(schedule?.work ?? (stand ? 'other' : 'burn'));
   const [detail, setDetail] = useState(schedule?.detail ?? '');
   const [everyYears, setEveryYears] = useState(schedule?.everyYears ?? 1);
-  const [startMonth, setStartMonth] = useState(schedule?.startMonth ?? SCHEDULE_WORK.burn.start);
-  const [endMonth, setEndMonth] = useState(schedule?.endMonth ?? SCHEDULE_WORK.burn.end);
+  const [startMonth, setStartMonth] = useState(schedule?.startMonth ?? (stand ? 8 : SCHEDULE_WORK.burn.start));
+  const [endMonth, setEndMonth] = useState(schedule?.endMonth ?? (stand ? 8 : SCHEDULE_WORK.burn.end));
   const [lastDoneInput, setLastDoneInput] = useState(schedule?.lastDone ?? '');
   const valid = everyYears >= 1 && (work !== 'other' || detail.trim() !== '');
 
@@ -37,8 +38,8 @@ export function ScheduleForm({ schedule, onSave, onCancel }: { schedule: WorkSch
 
   return (
     <div className="plot-form schedule-form">
-      <div className="plot-fields">
-        <select
+      <div className={stand ? undefined : 'plot-fields'}>
+        {!stand && <select
           value={work}
           onChange={(e) => {
             const next = e.target.value as ScheduleWork;
@@ -53,7 +54,7 @@ export function ScheduleForm({ schedule, onSave, onCancel }: { schedule: WorkSch
               {SCHEDULE_WORK[w].label}
             </option>
           ))}
-        </select>
+        </select>}
         <select value={CADENCES.includes(everyYears) ? everyYears : 'custom'} onChange={(e) => setEveryYears(e.target.value === 'custom' ? 4 : Number(e.target.value))} aria-label="How often">
           {CADENCES.map((n) => (
             <option key={n} value={n}>

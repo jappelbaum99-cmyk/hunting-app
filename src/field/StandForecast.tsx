@@ -119,7 +119,7 @@ export function StandVerdict({ r, when }: { r: FieldRated; when: string }) {
   );
 }
 
-// Stands tab › Hunt forecast: every stand rated for the picked hunt, best first.
+// Hunt tab › Hunt forecast: when to hunt, with every stand's rating, best first, folded away under it.
 export function StandForecastCard({ picks, onMap }: { picks: StandPicks; onMap(): void }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const missing = picksMissing(picks);
@@ -143,6 +143,17 @@ export function StandForecastCard({ picks, onMap }: { picks: StandPicks; onMap()
           <button className="end-button" onClick={onMap}>
             See the wind and thermals on the map
           </button>
+          <details className="sf-stands">
+            <summary>
+              <span>Good and bad stands</span>
+              <span className="sf-counts">
+                {GROUPS.filter((g) => picks.rated.some((r) => r.rating === g)).map((g) => (
+                  <span key={g} style={{ '--rating': RATING_COLORS[g] } as CSSProperties}>
+                    {picks.rated.filter((r) => r.rating === g).length} {RATING_LABELS[g].toLowerCase()}
+                  </span>
+                ))}
+              </span>
+            </summary>
           {GROUPS.map((group) => {
             const items = picks.rated.filter((r) => r.rating === group);
             if (!items.length) return null;
@@ -186,6 +197,7 @@ export function StandForecastCard({ picks, onMap }: { picks: StandPicks; onMap()
           {!picks.land && <p className="field-hint">Still getting the lay of the land, so some stands go by the wind alone for now.</p>}
           {!picks.beddingKnown && <p className="field-warn">Bedding areas aren&apos;t marked on this phone yet, so scent into them isn&apos;t counted. Update the hub and leave it open a minute.</p>}
           <p className="field-hint">Tap a stand for why. The bar is the whole hunt, start to end; the line is the time picked above. A guide only: check the wind at the stand.</p>
+          </details>
           <ForecastAge picks={picks} />
         </>
       )}

@@ -9,14 +9,20 @@ import * as maplibregl from 'maplibre-gl';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { Icon } from '@/components/Icon';
-import type { FieldData, MapLabelKind, MapLineKind, MapSize, PhoneLidarStyle } from '@/field/fieldData';
+import { bearingDeg } from '@/field/distance';
+import { phoneStandCards, phoneTodos } from '@/field/StandNotes';
+import type { StandOnMap } from '@/field/StandsTab';
+import type { FieldData, FieldStand, MapLabelKind, MapLineKind, MapSize, PhoneLidarStyle } from '@/field/fieldData';
 import type { FieldPin } from '@/types/models';
 import { clearSavedTiles, saveTile, storageUsedMb, tileStoreAvailable, turnOnSavedTiles } from '@/field/tileStore';
 import type { CampMap } from '@/lib/campMap';
 import { isHuntingSpot, pinTypeInfo } from '@/lib/featureTypes';
 import { boundsOf } from '@/lib/geo';
+import { iconSvg } from '@/lib/icons';
+import { isTodo } from '@/lib/standCards';
 import { compassPointOf } from '@/lib/standRating';
 import { formatDistance, lineLengthM, metersBetween } from '@/lib/trails';
+import { labelHidden, lineHidden, pinsHidden, quickOn, QUICK_TOGGLES, showOne, toggleQuick } from '@/field/mapShow';
 import { RATING_COLORS, StandVerdict, WindBar } from '@/field/StandForecast';
 import type { StandPicks } from '@/field/useStandPicks';
 import { addScentLayers, addStreakLayer, coneFeatures, flowStreaks, thermalFeatures } from '@/map/scentDrawing';
@@ -65,6 +71,10 @@ const LIDAR_CHOICES: [PhoneLidarStyle, string][] = [
   ['stretch', 'USGS'],
   ['shade', 'Sharp'],
   ['relief', 'Micro-relief'],
+];
+const PHOTO_CHOICES: ['usgs' | 'esri', string][] = [
+  ['usgs', 'USGS'],
+  ['esri', 'Esri'],
 ];
 // The device-drawn lidar style a map's elevation tiles are set to, so they're only reloaded on a change.
 const demStyle = new WeakMap<maplibregl.Map, PhoneLidarStyle>();
@@ -141,13 +151,6 @@ function circle(lng: number, lat: number, meters: number): Feature {
     ring.push([lng + (Math.sin(a) * meters) / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + (Math.cos(a) * meters) / 110_540]);
   }
   return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} };
-}
-
-function bearingDeg(from: Fix, to: { lat: number; lng: number }): number {
-  const rad = Math.PI / 180;
-  const y = Math.sin((to.lng - from.lng) * rad) * Math.cos(to.lat * rad);
-  const x = Math.cos(from.lat * rad) * Math.sin(to.lat * rad) - Math.sin(from.lat * rad) * Math.cos(to.lat * rad) * Math.cos((to.lng - from.lng) * rad);
-  return (Math.atan2(y, x) / rad + 360) % 360;
 }
 
 // Takes turns between servers: one from each, then the next from each.
@@ -270,6 +273,8 @@ export function MapTab(props: {
   picks: StandPicks;
   wind: boolean;
   onWind(on: boolean): void;
+  // A stand opened from the Stands tab. `n` changes each time, so the same one can be opened again.
+  openStand: { stand: FieldStand; how: StandOnMap; n: number } | null;
 }) {
   const { visible, data, fix } = props;
   const box = useRef<HTMLDivElement>(null);
@@ -284,17 +289,29 @@ export function MapTab(props: {
   const SAVED_BASES = savedBases(extras);
   const lidarStyle: PhoneLidarStyle = prefs.lidarStyle ?? 'stretch';
   const PHONE_LAYERS = phoneLayers(SAVED_BASES, lidarStyle);
-  const labelOn = (kind: MapLabelKind) => prefs.labelKinds?.[kind] ?? (prefs.labels === false ? false : LABEL_KINDS.find((k) => k.kind === kind)!.on);
-  const lineOn = (kind: MapLineKind) => prefs.lineKinds?.[kind] ?? true;
+  const labelOn = (kind: MapLabelKind) => !labelHidden(prefs, kind) && labelPicked(kind);
+  const labelPicked = (kind: MapLabelKind) => prefs.labelKinds?.[kind] ?? (prefs.labels === false ? false : LABEL_KINDS.find((k) => k.kind === kind)!.on);
+  const lineOn = (kind: MapLineKind) => !lineHidden(prefs, kind) && linePicked(kind);
+  const linePicked = (kind: MapLineKind) => prefs.lineKinds?.[kind] ?? true;
   const pinSize = sizeOf(prefs.pinSize);
   const lineSize = sizeOf(prefs.lineSize);
   const textSize = sizeOf(prefs.textSize);
   const hiddenPins = prefs.hiddenPins ?? [];
-  const hiddenKey = hiddenPins.join(',');
+  const allPinsHidden = pinsHidden(prefs);
+  const hiddenKey = allPinsHidden ? 'all' : hiddenPins.join(',');
   // For the effects below: changes when any label choice does.
   const labelKey = LABEL_KINDS.map((k) => (labelOn(k.kind) ? 1 : 0)).join('');
   const lineKey = LINE_KINDS.map((k) => (lineOn(k.kind) ? 1 : 0)).join('');
   const [display, setDisplay] = useState(false);
+  // The picked map's kinds (lidar styles, whose photos), dropped down from its button.
+  const [kindsOpen, setKindsOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!kindsOpen) return;
+    const away = (e: PointerEvent) => !pickerRef.current?.contains(e.target as Node) && setKindsOpen(false);
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [kindsOpen]);
   const setPrefs = (patch: NonNullable<FieldData['mapView']>) => props.onData((d) => ({ ...d, mapView: { ...d.mapView, ...patch } }));
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
@@ -460,14 +477,20 @@ export function MapTab(props: {
 
   // Scent from the stands: every one's, or just the stand tapped.
   const { picks, wind } = props;
-  const windStand = wind && picked ? (picks.rated.find((r) => r.stand.id === picked.id) ?? null) : null;
+  const focusId = wind && picked && data.stands.some((s) => s.id === picked.id) ? picked.id : null;
+  const windStand = focusId ? (picks.rated.find((r) => r.stand.id === focusId) ?? null) : null;
+  // A stand at another property: get that one's forecast.
+  const focusPlaceId = focusId ? picks.places.find((p) => p.stands.some((s) => s.id === focusId))?.id : undefined;
+  useEffect(() => {
+    if (focusPlaceId && focusPlaceId !== picks.place?.id) picks.onPlace(focusPlaceId);
+  }, [focusPlaceId]);
   const scent = useMemo(() => {
-    const shown = !wind ? [] : windStand ? [windStand] : picks.rated;
+    const shown = !wind ? [] : focusId ? (windStand ? [windStand] : []) : picks.rated;
     return {
       cones: shown.map((r) => ({ id: r.stand.id, rating: r.rating, cone: r.cone })),
       thermals: shown.flatMap((r) => (r.thermal?.path ? [{ id: r.stand.id, phase: r.thermal.phase, ends: r.thermal.ends, pull: r.thermal.pull, points: r.thermal.path }] : [])),
     };
-  }, [wind, picks.rated, windStand]);
+  }, [wind, picks.rated, windStand, focusId]);
   const scentRef = useRef(scent);
   scentRef.current = scent;
   useEffect(() => {
@@ -516,7 +539,7 @@ export function MapTab(props: {
     markers.current.forEach((m) => m.remove());
     const list: maplibregl.Marker[] = [];
     const pin = (p: Picked & { color: string; mine?: boolean }) => {
-      if (p.type && hiddenPins.includes(p.type)) return;
+      if (allPinsHidden || (p.type && hiddenPins.includes(p.type))) return;
       const small = !!p.type && SMALL_PINS.includes(p.type);
       const el = document.createElement('button');
       el.classList.add('fm-pin');
@@ -526,6 +549,12 @@ export function MapTab(props: {
       el.style.setProperty('--pin', p.color);
       el.append(document.createElement('i'));
       const stand = !!p.type && isHuntingSpot(p.type, data.pinTypes);
+      if (stand && !p.mine) {
+        const flag = document.createElement('span');
+        flag.classList.add('fm-pin-flag');
+        flag.innerHTML = iconSvg('flag', 13);
+        el.append(flag);
+      }
       if (labelOn(small ? 'small' : stand ? 'stands' : 'pins')) el.append(labelEl(p.name, 'fm-pin-name'));
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -556,7 +585,8 @@ export function MapTab(props: {
     markers.current = list;
   }, [ready, campMap, data.stands, data.pins, data.handled, data.pinTypes, labelKey, pinSize, hiddenKey]);
 
-  // Stands take their rating's color while the wind shows.
+  // Stands with something to do are flagged, and take their rating's color while the wind shows.
+  const todos = useMemo(() => phoneTodos(data), [data.campBoard, data.notes]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const ratings = new Map(wind ? picks.rated.map((r) => [r.stand.id, r.rating]) : []);
     for (const m of markers.current) {
@@ -564,8 +594,11 @@ export function MapTab(props: {
       const rating = ratings.get(el.dataset.pin ?? '');
       el.classList.toggle('rated', !!rating);
       if (rating) el.style.setProperty('--rating', RATING_COLORS[rating]);
+      el.classList.toggle('flagged', todos.has(el.dataset.pin ?? ''));
+      el.classList.toggle('focused', focusId !== null && el.dataset.pin === focusId);
+      el.classList.toggle('faded', focusId !== null && el.dataset.pin !== undefined && el.dataset.pin !== focusId);
     }
-  }, [wind, picks.rated, ready, campMap, data.stands, data.pins, data.handled, data.pinTypes, labelKey, pinSize, hiddenKey]);
+  }, [wind, focusId, picks.rated, todos, ready, campMap, data.stands, data.pins, data.handled, data.pinTypes, labelKey, pinSize, hiddenKey]);
 
   // The pin types on this map, for turning each on and off: stands and blinds first.
   const pinKinds = (() => {
@@ -748,6 +781,24 @@ export function MapTab(props: {
     map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 17), duration: 500 });
   };
 
+  // Opened from the Stands tab: go to that stand, with its card up or ready to move it.
+  const { openStand } = props;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !openStand) return;
+    const { stand, how } = openStand;
+    const type = campMap?.pins.find((p) => p.id === stand.id)?.type ?? 'stand';
+    const pin: Picked = { id: stand.id, source: 'hub', type, name: stand.name, kind: pinTypeInfo(type, data.pinTypes).label, lat: stand.lat, lng: stand.lng };
+    map.resize();
+    centered.current = true;
+    setFollow(false);
+    setMoving(null);
+    setTool(null);
+    map.jumpTo({ center: [stand.lng, stand.lat], zoom: Math.max(map.getZoom(), 16) });
+    if (how === 'move') startMove(pin);
+    else setPicked(pin);
+  }, [openStand?.n, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const snapToMe = () => {
     const map = mapRef.current;
     if (!map) return;
@@ -807,13 +858,32 @@ export function MapTab(props: {
           {picked.kind}
           {pickedInfo ? ` · ${pickedInfo}` : ''}
         </span>
+        {todos.has(picked.id) && (
+          <ul className="fm-card-todo">
+            {phoneStandCards(data, picked.id)
+              .cards.filter(isTodo)
+              .slice(0, 3)
+              .map((c) => (
+                <li key={c.id}>
+                  <Icon name="flag" size={14} /> {c.text}
+                </li>
+              ))}
+          </ul>
+        )}
         {windStand && <StandVerdict r={windStand} when={picks.sit?.id === 'now' ? 'next 4 hours' : (picks.sit?.label ?? '')} />}
+        {!focusId && (
+          <div className="fm-card-buttons">
+            {data.stands.some((s) => s.id === picked.id) && (
+              <button className="fm-move-button" onClick={() => props.onWind(true)}>
+                Wind and thermals
+              </button>
+            )}
+            <button className="fm-move-button plain" onClick={() => startMove(picked)}>
+              Move
+            </button>
+          </div>
+        )}
       </div>
-      {!windStand && (
-        <button className="fm-move-button" onClick={() => startMove(picked)}>
-          Move
-        </button>
-      )}
       <button className="fm-close" onClick={() => setPicked(null)} aria-label="Close">
         <Icon name="close" size={18} />
       </button>
@@ -828,16 +898,56 @@ export function MapTab(props: {
       <div ref={box} className="field-map-canvas" onClick={() => setPicked(null)} />
 
       <div className="fm-top">
-        <div className="fm-bases">
-          {PHONE_BASES.map((b) => (
-            <button key={b} className={pickedBase === b ? 'active' : ''} onClick={() => setPrefs({ base: b, ...(prefs.base === 'esri' ? { photoSource: 'esri' as const } : {}) })}>
-              {BASE_LABELS[b]}
-            </button>
-          ))}
-          {PHONE_CONTOURS && (
-            <button className={contours ? 'active' : ''} onClick={() => setContours(!contours)}>
-              Contours
-            </button>
+        <div className="fm-picker" ref={pickerRef}>
+          <div className="fm-bases">
+            {PHONE_BASES.map((b) => {
+              const on = pickedBase === b;
+              const kinds = b === 'lidar' || b === 'satellite';
+              return (
+                <button
+                  key={b}
+                  className={on ? 'active' : ''}
+                  aria-pressed={on}
+                  aria-haspopup={kinds ? 'menu' : undefined}
+                  aria-expanded={kinds ? on && kindsOpen : undefined}
+                  onClick={() => {
+                    // The map already showing: tapping it again opens its kinds.
+                    if (on) return setKindsOpen(kinds && !kindsOpen);
+                    setKindsOpen(false);
+                    setPrefs({ base: b, ...(prefs.base === 'esri' ? { photoSource: 'esri' as const } : {}) });
+                  }}
+                >
+                  {BASE_LABELS[b]}
+                  {on && kinds && <i className={`fm-caret${kindsOpen ? ' open' : ''}`} aria-hidden />}
+                </button>
+              );
+            })}
+            {PHONE_CONTOURS && (
+              <button className={contours ? 'active' : ''} onClick={() => setContours(!contours)}>
+                Contours
+              </button>
+            )}
+          </div>
+          {kindsOpen && (pickedBase === 'lidar' || pickedBase === 'satellite') && (
+            <div className="fm-kinds" role="menu" aria-label={pickedBase === 'lidar' ? 'How lidar is drawn' : 'Satellite photos from'}>
+              {(pickedBase === 'lidar'
+                ? LIDAR_CHOICES.map(([id, label]) => ({ id, label, on: lidarStyle === id, pick: () => setPrefs({ lidarStyle: id }) }))
+                : PHOTO_CHOICES.map(([id, label]) => ({ id, label, on: photoSource === id, pick: () => setPrefs({ base: 'satellite', photoSource: id }) }))
+              ).map(({ id, label, on, pick }) => (
+                <button
+                  key={id}
+                  role="menuitemradio"
+                  className={on ? 'active' : ''}
+                  aria-checked={on}
+                  onClick={() => {
+                    pick();
+                    setKindsOpen(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <div className="fm-chips">
@@ -848,29 +958,6 @@ export function MapTab(props: {
             Labels
           </button>
         </div>
-        {pickedBase === 'lidar' && (
-          <div className="fm-bases fm-sources" role="group" aria-label="How lidar is drawn">
-            {LIDAR_CHOICES.map(([id, label]) => (
-              <button key={id} className={lidarStyle === id ? 'active' : ''} aria-pressed={lidarStyle === id} onClick={() => setPrefs({ lidarStyle: id })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        {pickedBase === 'satellite' && (
-          <div className="fm-bases fm-sources" role="group" aria-label="Satellite photos from">
-            {(
-              [
-                ['usgs', 'USGS'],
-                ['esri', 'Esri'],
-              ] as const
-            ).map(([id, label]) => (
-              <button key={id} className={photoSource === id ? 'active' : ''} aria-pressed={photoSource === id} onClick={() => setPrefs({ base: 'satellite', photoSource: id })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {!online && !SAVED_BASES.includes(base) && (
@@ -1025,19 +1112,34 @@ export function MapTab(props: {
                 <Icon name="close" size={18} />
               </button>
             </div>
+            <h3>Quick</h3>
+            <div className="fm-switch-list">
+              {QUICK_TOGGLES.map(({ label, groups }) => (
+                <SwitchRow
+                  key={label}
+                  label={label}
+                  on={quickOn(prefs, groups)}
+                  onToggle={() => {
+                    setPicked(null);
+                    setPrefs(toggleQuick(prefs, groups));
+                  }}
+                />
+              ))}
+            </div>
+            <p className="hint">Each hides or shows a whole group. Turned back on, your own picks below are as you left them.</p>
             {pinKinds.length > 0 && (
               <>
                 <h3>Pins</h3>
                 <div className="fm-switch-list">
                   {pinKinds.map(({ type, info }) => {
-                    const on = !hiddenPins.includes(type);
+                    const on = !allPinsHidden && !hiddenPins.includes(type);
                     return (
                       <SwitchRow
                         key={type}
                         label={info.label}
                         on={on}
                         dot={info.color}
-                        onToggle={() => setPrefs({ hiddenPins: on ? [...hiddenPins, type] : hiddenPins.filter((t) => t !== type) })}
+                        onToggle={() => setPrefs(on ? { hiddenPins: [...hiddenPins, type] } : showOne(prefs, { pin: type }, pinKinds.map((k) => k.type)))}
                       />
                     );
                   })}
@@ -1047,13 +1149,13 @@ export function MapTab(props: {
             <h3>Lines and shapes</h3>
             <div className="fm-switch-list">
               {LINE_KINDS.map(({ kind, label }) => (
-                <SwitchRow key={kind} label={label} on={lineOn(kind)} onToggle={() => setPrefs({ lineKinds: { ...prefs.lineKinds, [kind]: !lineOn(kind) } })} />
+                <SwitchRow key={kind} label={label} on={lineOn(kind)} onToggle={() => setPrefs(lineOn(kind) ? { lineKinds: { ...prefs.lineKinds, [kind]: false } } : showOne(prefs, { line: kind }, []))} />
               ))}
             </div>
             <h3>Names</h3>
             <div className="fm-switch-list">
               {LABEL_KINDS.map(({ kind, label }) => (
-                <SwitchRow key={kind} label={label} on={labelOn(kind)} onToggle={() => setPrefs({ labelKinds: { ...prefs.labelKinds, [kind]: !labelOn(kind) } })} />
+                <SwitchRow key={kind} label={label} on={labelOn(kind)} onToggle={() => setPrefs(labelOn(kind) ? { labelKinds: { ...prefs.labelKinds, [kind]: false } } : showOne(prefs, { label: kind }, []))} />
               ))}
             </div>
             <h3>Sizes</h3>

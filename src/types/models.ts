@@ -73,6 +73,8 @@ export interface MapMarker extends Syncable {
   sampleOf?: string | null;
   // Soil sample pins from a phone's soil test: which test (all its cores share it) and the field name typed there.
   soilRun?: { id: string; fieldName: string | null } | null;
+  // Stands: yearly maintenance, like checking straps every August.
+  schedules?: WorkSchedule[];
   // Trail cameras: the section or area its photos are filed under, picked by
   // hand. Missing or null: wherever the pin sits.
   photoPlace?: PhotoPlace | null;
@@ -365,7 +367,7 @@ export interface SoilTest {
 
 export type ScheduleWork = 'burn' | 'plant' | 'lime' | 'fertilize' | 'mow' | 'spray' | 'soil_test' | 'timber' | 'other';
 
-// Work that repeats on an area or section (see src/lib/schedules.ts).
+// Work that repeats on an area, section or stand (see src/lib/schedules.ts).
 export interface WorkSchedule {
   id: string;
   work: ScheduleWork;
@@ -387,7 +389,7 @@ export interface WorkSchedule {
 // Ties a board card to the schedule and cycle that made it.
 export interface CardSchedule {
   id: string;
-  placeKind: 'area' | 'section';
+  placeKind: 'area' | 'section' | 'marker';
   placeId: string;
   season: number;
   dueLabel: string;
@@ -430,6 +432,8 @@ export interface FieldNote extends Syncable {
   lng: number | null;
   loggedBy: string | null;
   plot?: { areaId: string; action: PlotAction; what: string | null; date: string } | null;
+  // The stand it's about, if any.
+  standId?: string | null;
   // Set when the note checks off a card on the Action Board: that card's id.
   done?: string | null;
 }
@@ -446,6 +450,8 @@ export interface ActionItem extends Syncable {
   source: 'phone' | 'hub';
   // The stand made from this card, if any.
   markerId: string | null;
+  // The stand this card is about, if any (shown on the stand too).
+  standId?: string | null;
   // Set when a schedule made this card.
   schedule?: CardSchedule | null;
 }

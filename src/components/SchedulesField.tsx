@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { askConfirm } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
@@ -7,9 +7,21 @@ import { formatPlotDate, todayDate } from '@/lib/plotLog';
 import { cadenceLabel, isOverdue, liveSchedules, nextDue, scheduleTitle, windowLabel } from '@/lib/schedules';
 import type { WorkSchedule } from '@/types/models';
 
-// Work that repeats on this area or section. Each one puts a To do card on the
+// Work that repeats on this area, section or stand. Each one puts a To do card on the
 // Action Board as it comes due.
-export function SchedulesField({ schedules, onChange }: { schedules: WorkSchedule[] | undefined; onChange(schedules: WorkSchedule[]): void }) {
+export function SchedulesField({
+  schedules,
+  stand = false,
+  extra,
+  onChange,
+}: {
+  schedules: WorkSchedule[] | undefined;
+  // A stand's yearly maintenance: jobs are named, with no land work to pick from.
+  stand?: boolean;
+  // Shown under the list while nothing is being edited.
+  extra?: ReactNode;
+  onChange(schedules: WorkSchedule[]): void;
+}) {
   // The schedule being changed, or 'new' while adding one.
   const [editing, setEditing] = useState<WorkSchedule | 'new' | null>(null);
   const today = todayDate();
@@ -17,7 +29,7 @@ export function SchedulesField({ schedules, onChange }: { schedules: WorkSchedul
 
   return (
     <div className="field">
-      <div className="field-label">Schedule</div>
+      <div className="field-label">{stand ? 'Yearly maintenance' : 'Schedule'}</div>
       {list.length > 0 && (
         <ul className="plot-log schedule-list">
           {list.map((s) => {
@@ -57,12 +69,16 @@ export function SchedulesField({ schedules, onChange }: { schedules: WorkSchedul
       )}
 
       {editing === null ? (
-        <button className="schedule-add" onClick={() => setEditing('new')}>
-          + Add a schedule
-        </button>
+        <>
+          {extra}
+          <button className="schedule-add" onClick={() => setEditing('new')}>
+            {stand ? '+ Add your own' : '+ Add a schedule'}
+          </button>
+        </>
       ) : (
         <ScheduleForm
           key={editing === 'new' ? 'new' : editing.id}
+          stand={stand}
           schedule={editing === 'new' ? null : editing}
           onSave={(saved) => {
             onChange(editing === 'new' ? [...(schedules ?? []), saved] : (schedules ?? []).map((s) => (s.id === saved.id ? saved : s)));

@@ -43,7 +43,7 @@ interface Common {
 type DetailPanelProps =
   | ({ kind: 'property'; record: Property; onChange(p: Property): void; offlineField: ReactNode; onShare(): void } & Common)
   | ({ kind: 'area'; record: MapArea; onChange(a: MapArea): void; areaTypes: AreaTypeView[]; onAddTask(text: string): void; soilSamples: MapMarker[]; onOpenSoilTests(testId: string | null): void; onOpenFoodPlot(): void; cutTargets: string[]; onCutOut(): void; onUndoCut?: () => void; plans: Plan[]; onAddPlan(kind: PlanKind): void; onOpenPlan(id: string): void } & Common)
-  | ({ kind: 'marker'; record: MapMarker; onChange(m: MapMarker): void; onLogHunt?: () => void; onTestSpot?: () => void; history?: ReactNode; thermals?: ReactNode; pinTypes: PinTypeView[]; unlocked: boolean; onToggleLock(): void } & Common)
+  | ({ kind: 'marker'; record: MapMarker; onChange(m: MapMarker): void; onLogHunt?: () => void; onTestSpot?: () => void; history?: ReactNode; thermals?: ReactNode; board?: ReactNode; care?: ReactNode; pinTypes: PinTypeView[]; unlocked: boolean; onToggleLock(): void } & Common)
   | ({ kind: 'overlay'; record: MapImageOverlay; onChange(o: MapImageOverlay): void; onRealign(): void } & Common)
   | ({ kind: 'trail'; record: MapTrail; onChange(t: MapTrail): void; trailStyles: HubSettings['trailStyles'] } & Common);
 
@@ -102,6 +102,8 @@ export function DetailPanel(props: DetailPanelProps) {
                 Test this spot
               </button>
             )}
+            {props.board}
+            {props.care}
             {props.thermals}
             {props.history}
             <ColorField

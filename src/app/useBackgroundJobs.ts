@@ -4,7 +4,7 @@ import { useHubData } from '@/data/HubDataProvider';
 import { isHuntingSpot } from '@/lib/featureTypes';
 import { DEFAULT_DOE_IMAGE_DAYS, doeOnlyToClear, doeOnlyUndated } from '@/lib/photos';
 import { todayDate } from '@/lib/plotLog';
-import { dueCards, type SchedulePlace } from '@/lib/schedules';
+import { dueCards, schedulePlaces } from '@/lib/schedules';
 import { keepLoadingElevation } from '@/map/elevation';
 import { THERMAL_RADIUS_M } from '@/lib/thermals';
 
@@ -23,8 +23,7 @@ export function useBackgroundJobs({ hub, onNotice, wantThermals, onElevation }: 
   // Schedules coming due put a To do card on the Action Board.
   useEffect(() => {
     if (!hub.allData) return;
-    const places: SchedulePlace[] = [...hub.areas.map((a) => ({ ...a, kind: 'area' as const })), ...hub.sections.map((s) => ({ ...s, kind: 'section' as const }))];
-    const cards = dueCards(places, hub.allData.actionItems, hub.settings.scheduleLeadDays, todayDate());
+    const cards = dueCards(schedulePlaces(hub), hub.allData.actionItems, hub.settings.scheduleLeadDays, todayDate());
     if (cards.length === 0) return;
     hub.mergeRecords({ actionItems: cards });
     onNotice(`${cards.length} scheduled job${cards.length === 1 ? '' : 's'} added to To do on the Action Board.`);

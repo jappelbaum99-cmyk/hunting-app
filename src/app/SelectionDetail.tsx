@@ -7,10 +7,12 @@ import { OfflineField } from '@/components/OfflineField';
 import { PlanEditor, type MeasuredHere } from '@/components/PlanEditor';
 import { ReportPanel } from '@/components/ReportPanel';
 import { SectionPanel } from '@/components/SectionPanel';
+import { StandBoardField } from '@/components/StandBoardField';
+import { StandCareField } from '@/components/StandCareField';
 import { StandHistory } from '@/components/StandHistory';
 import { ThermalTimeline } from '@/components/ThermalTimeline';
 import { useHubData, type Collection } from '@/data/HubDataProvider';
-import { pinTypeList } from '@/lib/featureTypes';
+import { pinTypeInfo, pinTypeList } from '@/lib/featureTypes';
 import type { Places } from '@/lib/photoPlaces';
 import { newPlan, plansFor, type PlanPlace } from '@/lib/plans';
 import { areaTypeList, categoryStyle, propertyColor } from '@/lib/styles';
@@ -20,7 +22,7 @@ import type { Forecast } from '@/lib/weather';
 import { elevationAt } from '@/map/elevation';
 import type { MapLayersState } from '@/map/layers';
 import type { useAutoOffline } from '@/map/useAutoOffline';
-import type { HuntReport, MapArea, MapImageOverlay, MapMarker, MarkerType, Selection } from '@/types/models';
+import type { ActionItem, HuntReport, MapArea, MapImageOverlay, MapMarker, MarkerType, Selection } from '@/types/models';
 
 type EditTarget = 'property' | 'section' | 'area' | 'trail';
 type OpenPlan = { place: PlanPlace; planId: string };
@@ -56,6 +58,9 @@ export interface SelectionDetailProps {
   placeSighting(report: HuntReport, sightingId: string): void;
   addPlan(place: PlanPlace, kind: Parameters<typeof newPlan>[1]): void;
   addWorkCard(text: string, propertyId: string | null): void;
+  // Adds a card for one stand, and changes a card the way the board does.
+  addStandCard(stand: MapMarker, text: string, todo: boolean): void;
+  changeCard(item: ActionItem): void;
   exportMap(propertyId: string | null): Promise<unknown>;
   cutTargetsFor(record: MapArea): { area: MapArea; geometry: unknown }[];
   cutOut(record: MapArea): void;
@@ -258,6 +263,23 @@ export function SelectionDetail(props: SelectionDetailProps) {
         isStandMarker(record)
           ? () => testStand(record)
           : undefined
+      }
+      board={
+        isStandMarker(record) ? (
+          <StandBoardField key={`board-${record.id}`} standId={record.id} items={hub.actionItems} onAdd={(text, todo) => props.addStandCard(record, text, todo)} onChange={props.changeCard} />
+        ) : undefined
+      }
+      care={
+        isStandMarker(record) ? (
+          <StandCareField
+            key={`care-${record.id}`}
+            stand={record}
+            typeLabel={pinTypeInfo(record.type, hub.settings.customPinTypes).label}
+            markers={hub.markers}
+            onChange={hub.saveMarker}
+            onCopy={(stands) => stands.forEach(hub.saveMarker)}
+          />
+        ) : undefined
       }
       thermals={(() => {
         // The stand's own thermal day, once the forecast and its lidar are in.

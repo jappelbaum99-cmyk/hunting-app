@@ -21,6 +21,8 @@ import { SettingsPanel } from '@/components/SettingsPanel';
 import { ActionBoardPanel } from '@/components/ActionBoardPanel';
 import { ComingUpList, comingUpRows } from '@/components/SchedulesPanel';
 import { packCampBoard } from '@/lib/actionBoard';
+import { schedulePlaces as placesWithWork } from '@/lib/schedules';
+import { todoCounts } from '@/lib/standCards';
 import { HuntLogPanel } from '@/components/HuntLogPanel';
 import { isLive } from '@/lib/huntStats';
 import { LandManagementPanel } from '@/components/LandManagementPanel';
@@ -323,10 +325,11 @@ export function App() {
   );
   // The Action Board every phone in camp sees: cards, then scheduled work and dated plans coming up.
   const campBoardText = useMemo(() => {
-    const places = [...hub.areas.map((a) => ({ ...a, kind: 'area' as const })), ...hub.sections.map((s) => ({ ...s, kind: 'section' as const }))];
-    const coming = comingUpRows(places, hub.plans, hub.actionItems, hub.settings.scheduleOrder).map((r) => ({ title: r.title, place: r.placeName, when: r.when }));
+    const coming = comingUpRows(placesWithWork(hub), hub.plans, hub.actionItems, hub.settings.scheduleOrder).map((r) => ({ title: r.title, place: r.placeName, when: r.when }));
     return packCampBoard(hub.actionItems, coming);
-  }, [hub.actionItems, hub.areas, hub.sections, hub.plans, hub.settings.scheduleOrder]);
+  }, [hub.actionItems, hub.areas, hub.sections, hub.markers, hub.plans, hub.settings.scheduleOrder]);
+  // Stands with something to do get a flag on the map and in the sidebar.
+  const standTodos = useMemo(() => todoCounts(hub.actionItems), [hub.actionItems]);
   const camp = useHubCamp(hub.settings.camp ?? null, campStands, ({ reports, pins, tracks, notes }) => {
     const before = new Set(
       [...(hub.allData?.reports ?? []), ...(hub.allData?.fieldPins ?? []), ...(hub.allData?.fieldTracks ?? []), ...(hub.allData?.actionItems ?? []), ...(hub.allData?.areas ?? []).flatMap((a) => a.log ?? [])].map((r) => r.id),
@@ -725,7 +728,7 @@ export function App() {
   const { foodPlots, foodPlotTeaser, soilTeaser, soilWaiting, soilDone } = landTeasers(hub, landOpen);
 
   // Action Board cards and new stands from them.
-  const { makeTestedStand, changeCard, deleteCard, makeStandFromCard, addWorkCard } = cardActions({ hub, setSelection, zoomTo, testing, forecastPropertyId, setStandTest });
+  const { makeTestedStand, changeCard, deleteCard, makeStandFromCard, addWorkCard, addStandCard } = cardActions({ hub, setSelection, zoomTo, testing, forecastPropertyId, setStandTest });
   // Opens the stand tester on a stand or blind you have, with its saved deer way if any.
   const testExistingStand = (m: MapMarker) => {
     const route = m.deerRoute ?? [];
@@ -787,8 +790,15 @@ export function App() {
       selectedTime={forecastTime ?? now}
       ratedStands={ratedStands}
       coneGroups={coneGroups}
-      onToggleCones={(group) => setConeGroups((g) => (g.includes(group) ? g.filter((x) => x !== group) : [...g, group]))}
-      onSetConeGroups={setConeGroups}
+      // A clicked stand shows only its own cone, so asking for others lets go of it.
+      onToggleCones={(group) => {
+        setConeGroups((g) => (g.includes(group) ? g.filter((x) => x !== group) : [...g, group]));
+        setSelection(null);
+      }}
+      onSetConeGroups={(groups) => {
+        setConeGroups(groups);
+        setSelection(null);
+      }}
       thermal={thermal}
       showThermals={showThermals}
       onToggleThermals={() => setShowThermals((v) => !v)}
@@ -893,6 +903,7 @@ export function App() {
   return (
     <div className={appClass} style={{ '--sidebar-width': `${shownWidth}px` } as CSSProperties}>
       <Sidebar
+        standTodos={standTodos}
         properties={hub.properties}
         sections={hub.sections}
         plans={hub.plans}
@@ -966,8 +977,21 @@ export function App() {
           ) : boardOpen ? (
             <ActionBoardPanel
               items={hub.actionItems}
-              onAdd={(kind, text) =>
-                hub.saveActionItem({ ...newRecordFields(), kind, text, status: 'idea', lat: null, lng: null, loggedBy: hub.settings.camp?.hunter ?? null, propertyId: null, source: 'hub', markerId: null })
+              stands={hub.markers.filter(isStandMarker).map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))}
+              onAdd={(kind, text, standId) =>
+                hub.saveActionItem({
+                  ...newRecordFields(),
+                  kind,
+                  text,
+                  status: 'idea',
+                  lat: null,
+                  lng: null,
+                  loggedBy: hub.settings.camp?.hunter ?? null,
+                  propertyId: hub.markers.find((m) => m.id === standId)?.propertyId ?? null,
+                  source: 'hub',
+                  markerId: null,
+                  standId,
+                })
               }
               onChange={changeCard}
               onDelete={(id) => {
@@ -1003,6 +1027,8 @@ export function App() {
                     const section = place.kind === 'section' ? hub.sections.find((s) => s.id === place.id) : undefined;
                     if (area) hub.saveArea({ ...area, schedules });
                     if (section) hub.saveSection({ ...section, schedules });
+                    const stand = place.kind === 'marker' ? hub.markers.find((m) => m.id === place.id) : undefined;
+                    if (stand) hub.saveMarker({ ...stand, schedules });
                   }}
                   onSavePlan={hub.savePlan}
                   onRemovePlan={hub.deletePlan}
@@ -1145,6 +1171,7 @@ export function App() {
           overlays={overlayViews}
           alignMarkers={alignMarkers}
           standRatings={standRatings}
+          standTodos={standTodos}
           unlockedPinId={unlockedPinId}
           scentCones={
             testing
@@ -1480,6 +1507,8 @@ export function App() {
           placeSighting={placeSighting}
           addPlan={addPlan}
           addWorkCard={addWorkCard}
+          addStandCard={addStandCard}
+          changeCard={changeCard}
           exportMap={exportMap}
           cutTargetsFor={cutTargetsFor}
           cutOut={cutOutOfNeighbors}

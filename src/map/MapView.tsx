@@ -109,6 +109,8 @@ interface MapViewProps {
   alignMarkers: AlignMarker[];
   // Stand id -> forecast rating, while the Hunt Forecast is open.
   standRatings: Record<string, StandRating> | null;
+  // Stands with something to do (how many), flagged on the map.
+  standTodos: Map<string, number>;
   // The one pin that can be dragged right now, if any.
   unlockedPinId: string | null;
   // Downwind scent wedges for rated stands.
@@ -1012,7 +1014,7 @@ export function MapView(props: MapViewProps) {
     const wanted = new Map(
       markers.filter((m) => m.id === selectedId || !hiddenTypes.includes(m.type)).map((m) => [
         m.id,
-        { id: m.id, name: m.name, selected: m.id === selectedId, noLabel: settings.hiddenTypeLabels.includes(`pin:${m.type}`), style: markerStyle(m, settings), at: [m.lng, m.lat] as [number, number] },
+        { id: m.id, name: m.name, todo: props.standTodos.get(m.id) ?? 0, selected: m.id === selectedId, noLabel: settings.hiddenTypeLabels.includes(`pin:${m.type}`), style: markerStyle(m, settings), at: [m.lng, m.lat] as [number, number] },
       ]),
     );
     syncHtmlMarkers(
@@ -1036,6 +1038,13 @@ export function MapView(props: MapViewProps) {
         const label = document.createElement('span');
         label.className = 'map-pin-label';
         label.textContent = item.name;
+        if (item.todo) {
+          const flag = document.createElement('span');
+          flag.className = 'map-pin-flag';
+          flag.title = `${item.todo} thing${item.todo === 1 ? '' : 's'} to do`;
+          flag.innerHTML = iconSvg('flag', 13);
+          el.append(flag);
+        }
         el.append(dot, label);
         return el;
       },
@@ -1062,7 +1071,7 @@ export function MapView(props: MapViewProps) {
     const container = map.getContainer();
     for (const { id } of LABEL_KINDS) container.classList.toggle(`hide-label-${id}`, settings.hiddenLabels.includes(id));
     container.classList.toggle('hover-labels', settings.hoverLabels !== false);
-  }, [markers, selectedId, standRatings, settings, props.unlockedPinId, readyTick]);
+  }, [markers, selectedId, standRatings, props.standTodos, settings, props.unlockedPinId, readyTick]);
 
   // New spots hunted from: a dashed ring, so they read differently from stands.
   useEffect(() => {

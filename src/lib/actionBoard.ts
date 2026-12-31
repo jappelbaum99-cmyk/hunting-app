@@ -2,6 +2,7 @@
 // from a phone goes straight into that food plot's log. Phones see a packed copy
 // of the board and check cards off with notes too.
 import { PLOT_ACTIONS, saveEntry } from '@/lib/plotLog';
+import { cardStandId } from '@/lib/standCards';
 import type { ActionItem, BoardStatus, FieldNote, MapArea, NoteKind } from '@/types/models';
 
 export const NOTE_KINDS: Record<NoteKind, string> = {
@@ -35,6 +36,8 @@ const CARD_TEXT_CHARS = 600;
 // What phones see of a card. `due` is set on cards made by a schedule.
 export type BoardCard = Pick<ActionItem, 'id' | 'kind' | 'text' | 'status' | 'lat' | 'lng' | 'loggedBy' | 'createdAt'> & {
   due?: { label: string; end: string } | null;
+  // The stand it's about. Left out when there isn't one, to keep the board small.
+  standId?: string | null;
 };
 
 // Scheduled work and dated plans still ahead, as phones see them.
@@ -93,7 +96,8 @@ export function checkOffNote(card: Pick<BoardCard, 'id' | 'kind' | 'text'>, logg
 export function boardCards(items: ActionItem[]): BoardCard[] {
   const newestFirst = [...items].filter((i) => !i.deletedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const done = newestFirst.filter((i) => i.status === 'done').slice(0, DONE_CARDS_SHARED);
-  return [...newestFirst.filter((i) => i.status !== 'done'), ...done].map(({ id, kind, text, status, lat, lng, loggedBy, createdAt, schedule }) => ({
+  return [...newestFirst.filter((i) => i.status !== 'done'), ...done].map(({ id, kind, text, status, lat, lng, loggedBy, createdAt, schedule, standId }) => ({
+    ...(cardStandId({ schedule, standId }) ? { standId: cardStandId({ schedule, standId }) } : {}),
     due: schedule ? { label: schedule.dueLabel, end: schedule.dueEnd } : null,
     id,
     kind,
@@ -137,7 +141,7 @@ export function placeNotes(
     const card = known.get(note.id);
     if (card) {
       if (card.source === 'phone' && !card.deletedAt && !note.deletedAt && note.updatedAt > card.updatedAt) {
-        updated.push({ ...card, kind: note.kind, text: cardText(note), updatedAt: note.updatedAt });
+        updated.push({ ...card, kind: note.kind, text: cardText(note), updatedAt: note.updatedAt, ...(note.standId !== undefined ? { standId: note.standId } : {}) });
       }
       continue;
     }
@@ -176,6 +180,7 @@ export function placeNotes(
       propertyId: note.lat !== null && note.lng !== null ? propertyAt(note.lng, note.lat) : null,
       source: 'phone',
       markerId: null,
+      standId: note.standId ?? null,
     });
   }
   return { items: fresh, areas: [...changed.values()], updated, checked };

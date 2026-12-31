@@ -50,6 +50,7 @@ const ICON_SHAPES = {
   weather: '<path d="M14 14.5V5a2.5 2.5 0 0 0-5 0v9.5a4 4 0 1 0 5 0Z"/><path d="M11.5 9v8M18 6h2M18 10h2"/>',
   camera: '<rect x="6" y="3.5" width="12" height="17" rx="2.5"/><circle cx="12" cy="13.5" r="3"/><path d="M9.5 7h1.5M14 7h.5"/><path d="M6 8H4M6 16H4M18 8h2M18 16h2"/>',
   chart: '<path d="M4 20h16"/><path d="M6.5 16.5v-5M11 16.5V7M15.5 16.5v-7M20 16.5V4.5"/>',
+  flag: '<path d="M6 21V4"/><path d="M6 4.5h12l-3.2 4 3.2 4H6z" fill="currentColor"/>',
   arrow: '<path d="M12 20V4.5M6 10.5 12 4.5l6 6"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   expand: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',

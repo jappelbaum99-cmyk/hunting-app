@@ -33,6 +33,8 @@ interface SidebarProps {
   trails: MapTrail[];
   areas: MapArea[];
   markers: MapMarker[];
+  // Stands with something to do, and how many.
+  standTodos: Map<string, number>;
   overlays: MapImageOverlay[];
   selection: Selection | null;
   dataPath: string | null;
@@ -454,6 +456,7 @@ export function Sidebar(props: SidebarProps) {
                     swatch={<span className="swatch" style={{ background: markerStyle(m, props.settings).color }} />}
                     title={m.name}
                     detail={m.goodWinds.length ? m.goodWinds.join(' ') : 'no winds set'}
+                    todo={props.standTodos.get(m.id)}
                   />
                 ))}
               </Section>
@@ -620,12 +623,19 @@ function Section({ title, count, folded, onFold, searching, empty, children }: S
   );
 }
 
-function Row(props: { selected: boolean; onClick(): void; swatch: ReactNode; title: string; detail: string }) {
+function Row(props: { selected: boolean; onClick(): void; swatch: ReactNode; title: string; detail: string; todo?: number }) {
   return (
     <li>
       <button className={`row${props.selected ? ' selected' : ''}`} onClick={props.onClick}>
         {props.swatch}
-        <span className="row-title">{props.title}</span>
+        <span className="row-title">
+          {props.title}
+          {!!props.todo && (
+            <span className="stand-flag" title={`${props.todo} to do`} role="img" aria-label={`${props.todo} to do`}>
+              <Icon name="flag" size={13} />
+            </span>
+          )}
+        </span>
         <span className="row-detail">{props.detail}</span>
       </button>
     </li>
